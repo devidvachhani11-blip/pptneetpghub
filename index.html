@@ -3336,7 +3336,7 @@ function fdSync() {
   try { fdTopBarSync(); } catch (e) {}
   const back = document.getElementById("fdBack");
   if (back) back.style.display = (authResolved && currentUser && membershipChecked && !isPaidMember && FD.off) ? "block" : "none";
-  if (on && !FD.was) { FD.was = true; FD.pool = undefined; FD.mock = undefined; FD.pdfs = undefined; FD.run = null; fdHome(); fdLoadAll(); fdTouch(); window.scrollTo(0, 0); }
+  if (on && !FD.was) { FD.was = true; FD.pool = undefined; FD.mock = undefined; FD.mocks = undefined; FD.pdfs = undefined; FD.run = null; fdHome(); fdLoadAll(); fdTouch(); window.scrollTo(0, 0); }
   if (!on && FD.was) { FD.was = false; fdStopTimer(); }
   if (on) { const w = document.getElementById("fdWho"); if (w) w.textContent = "Signed in as " + fdEmail() + " · Free account"; }
 }
@@ -3355,7 +3355,7 @@ async function fdLoadAll() {
     const all = []; parts.forEach(p => p[1].forEach(q => all.push(q)));
     FD.pool = (meta && all.length >= 20) ? all : null;
   } catch (e) { console.error("free pool", e); FD.pool = null; }
-  try { const m = await getDoc(doc(db, "freemock", "current")); FD.mock = m.exists() ? m.data() : null; } catch (e) { FD.mock = null; }
+  try { const m = await getDoc(doc(db, "freemock", "current")); FD.mock = m.exists() ? m.data() : null; FD.mocks = []; if (FD.mock) { FD.mocks.push(FD.mock); (Array.isArray(FD.mock.prev) ? FD.mock.prev : []).forEach(o => { if (o && o.id && Array.isArray(o.qs) && o.qs.length) FD.mocks.push(o); }); } } catch (e) { FD.mock = null; FD.mocks = []; }
   try { const p = await getDoc(doc(db, "freepdf", "list")); FD.pdfs = p.exists() ? (p.data().items || []) : []; } catch (e) { FD.pdfs = []; }
   try { const c = await getDoc(doc(db, "sample", "freecards")); FD.fc = c.exists() ? (c.data().series || []) : []; } catch (e) { FD.fc = []; }
   try { await fgLoadPools(); } catch (e) {}
@@ -3448,7 +3448,7 @@ function fdHome() {
   m.appendChild(fdEl("div", "fd-sec", "FREE RESOURCES"));
   const r = fdEl("div", "fd-g2m");
   const mk = FD.mock, mDone = mk ? fdGet("m:" + mk.id) : null;
-  r.appendChild(fdMini("📋", "Free mock test", loading ? "Loading…" : (mk ? mk.qs.length + " Q · " + mk.min + " min" : "New one every week"), mk ? (mDone ? "DONE" : "NEW") : "", !!mDone, fdMockStart, !mk));
+  r.appendChild(fdMini("📋", "Free mock test", loading ? "Loading…" : (mk ? ((FD.mocks || []).length > 1 ? FD.mocks.length + " mocks · newest first" : mk.qs.length + " Q · " + mk.min + " min") : "New one every week"), mk ? (mDone ? "DONE" : "NEW") : "", !!mDone, fdMockStart, !mk));
   const np = (FD.pdfs || []).length;
   r.appendChild(fdMini("📄", "Free PDF", FD.pdfs === undefined ? "Loading…" : (np ? np + " short PDF" + (np > 1 ? "s" : "") + ", view-only" : "New one every week"), np ? "NEW" : "", false, fdPdfList, !np));
   const nfc = (FD.fc || []).filter(x => x.cards && x.cards.length).length;
@@ -3815,18 +3815,32 @@ function fdPracticeStart() {
 
 // ---------- Free mock ----------
 function fdMockStart() {
-  const mk = FD.mock;
-  if (!mk) { showToast("A new free mock comes every week.", true); return; }
+  const list = FD.mocks && FD.mocks.length ? FD.mocks : (FD.mock ? [FD.mock] : []);
+  if (!list.length) { showToast("A new free mock comes every week.", true); return; }
+  if (list.length === 1) { fdMockOpen(list[0], false); return; }
+  const m = fdMain(); m.innerHTML = ""; FD.view = "start";
+  const card = fdEl("div", "fd-card"); card.appendChild(fdEl("h2", null, "Free mock tests"));
+  card.appendChild(fdEl("p", null, "A new mock comes every week. Older mocks stay here, so you can take them any time."));
+  list.forEach((mk, i) => {
+    const done = fdGet("m:" + mk.id);
+    const r = fdEl("div", "fd-rev"); r.appendChild(fdEl("h4", null, mk.title + (i === 0 ? "  \u00B7  NEW" : "")));
+    r.appendChild(fdEl("div", null, mk.qs.length + " questions \u00B7 " + mk.min + " minutes" + (done ? " \u00B7 Done" : "")));
+    const row = fdEl("div", "fd-row"); const b = fdEl("button", "fd-btn navy", done ? "Open" : "Start"); b.type = "button"; b.onclick = () => fdMockOpen(mk, true); row.appendChild(b); r.appendChild(row); card.appendChild(r);
+  });
+  const bb = fdEl("div", "fd-row"); const back = fdEl("button", "fd-btn", "Back"); back.type = "button"; back.onclick = fdHome; bb.appendChild(back); card.appendChild(bb);
+  m.appendChild(card);
+}
+function fdMockOpen(mk, fromList) {
   const key = "m:" + mk.id, done = fdGet(key);
   const cfg = { kind: "mock", title: mk.title, qs: mk.qs, key, mode: "timer", secs: (mk.min || 60) * 60 };
   const m = fdMain(); m.innerHTML = ""; FD.view = "start";
   const card = fdEl("div", "fd-card");
   card.appendChild(fdEl("h2", null, mk.title));
-  card.appendChild(fdEl("p", null, mk.qs.length + " questions · " + mk.min + " minutes · timer on. You get a score card with subject-wise result at the end."));
+  card.appendChild(fdEl("p", null, mk.qs.length + " questions \u00B7 " + mk.min + " minutes \u00B7 timer on. You get a score card with subject-wise result at the end."));
   const row = fdEl("div", "fd-row");
   const go = fdEl("button", "fd-btn navy", done ? "Attempt again" : "Start mock"); go.type = "button"; go.onclick = () => fdRunStart(cfg); row.appendChild(go);
   if (done) { const v = fdEl("button", "fd-btn gold", "View my result"); v.type = "button"; v.onclick = () => fdResult(cfg, done); row.appendChild(v); }
-  const bb = fdEl("button", "fd-btn", "Back"); bb.type = "button"; bb.onclick = fdHome; row.appendChild(bb);
+  const bb = fdEl("button", "fd-btn", "Back"); bb.type = "button"; bb.onclick = fromList ? fdMockStart : fdHome; row.appendChild(bb);
   card.appendChild(row); m.appendChild(card);
 }
 

@@ -920,12 +920,13 @@
     <div id="freeMockPanel" style="display:none;">
       <div class="card">
         <h3>Free mock test (1 per week)</h3>
-        <p class="hint" style="margin-top:-6px">Same Excel/CSV columns as the free pool (Trap note and Tag are optional). Uploading a new file replaces the current free mock, and free users see it as a new test. Free users get a timer and a score card (score, correct/wrong, subject-wise) they can share. No rank.</p>
+        <p class="hint" style="margin-top:-6px">Same Excel/CSV columns as the free pool (Trap note and Tag are optional). Publishing a new mock makes it the newest. The earlier mocks stay available to free users (older ones are listed below with a Remove button). Free users get a timer and a score card (score, correct/wrong, subject-wise) they can share. No rank.</p>
         <label for="fm_title">Title</label><input type="text" id="fm_title" placeholder="Free Mock Test - Week 1">
         <label for="fm_min">Time in minutes</label><input type="number" id="fm_min" value="60" min="5" max="300">
         <input type="file" id="fm_file" accept=".xlsx,.xls,.csv">
         <div class="t-actions"><button class="btn" id="fm_read">Read file</button><button class="btn outline" id="fm_save" disabled>Publish free mock</button><button class="btn outline" id="fm_remove">Remove free mock</button></div>
         <p class="hint" id="fm_status">Loading…</p>
+        <div id="fm_old"></div>
         <div id="fm_prev"></div>
       </div>
     </div>
@@ -1621,8 +1622,12 @@ async function freeMockLoad() {
   try {
     const { db, doc, getDoc } = window.__fb;
     const m = await getDoc(doc(db, 'freemock', 'current'));
-    if (m.exists()) { const d = m.data(); st.textContent = 'Live now: "' + d.title + '", ' + d.qs.length + ' questions, ' + d.min + ' minutes.'; if (!document.getElementById('fm_title').value) document.getElementById('fm_title').value = d.title; }
-    else st.textContent = 'No free mock is live.';
+    const old = document.getElementById('fm_old'); if (old) old.innerHTML = '';
+    if (m.exists()) {
+      const d = m.data(), prev = Array.isArray(d.prev) ? d.prev : [];
+      st.textContent = 'Live now (newest): "' + d.title + '", ' + d.qs.length + ' questions, ' + d.min + ' minutes. Older mocks kept: ' + prev.length + '.';
+      if (old) prev.forEach((p, i) => { const row = mk('div', 'bk-q'); row.appendChild(mk('div', null, p.title)); row.appendChild(mk('small', null, p.qs.length + ' questions, ' + p.min + ' minutes')); const b = mk('button', null, 'Remove this older mock'); b.onclick = () => freeMockRemoveOld(i); row.appendChild(b); old.appendChild(row); });
+    } else st.textContent = 'No free mock is live.';
   } catch (e) { st.textContent = 'Could not load: ' + e.message; }
 }
 async function freeMockSave() {
@@ -1630,17 +1635,39 @@ async function freeMockSave() {
   if (!title) { showToast('Add a title.', true); return; }
   if (qs.length < 10) { showToast('A mock needs at least 10 questions.', true); return; }
   if (qs.length > 200) { showToast('Maximum 200 questions.', true); return; }
-  if (!confirm('Publish "' + title + '" with ' + qs.length + ' questions? It replaces the current free mock.')) return;
+  if (!confirm('Publish "' + title + '" with ' + qs.length + ' questions? It becomes the newest free mock. The current one stays available as an older mock.')) return;
   try {
-    const { db, doc, setDoc, serverTimestamp } = window.__fb;
-    await setDoc(doc(db, 'freemock', 'current'), { id: 'm' + Date.now().toString(36), title, min, qs, updatedAt: serverTimestamp() });
-    showToast('✔ Free mock published.'); freeMockLoad();
+    const { db, doc, getDoc, setDoc, serverTimestamp } = window.__fb;
+    const cur = await getDoc(doc(db, 'freemock', 'current'));
+    let prev = [];
+    if (cur.exists()) { const d = cur.data(); if (d.id && Array.isArray(d.qs) && d.qs.length) prev.push({ id: d.id, title: d.title, min: d.min, qs: d.qs }); (Array.isArray(d.prev) ? d.prev : []).forEach(p => prev.push(p)); }
+    const mkDoc = () => ({ id: 'm' + Date.now().toString(36), title, min, qs, prev, updatedAt: serverTimestamp() });
+    let dropped = 0;
+    while (prev.length && JSON.stringify({ title, min, qs, prev }).length > 900000) { prev.pop(); dropped++; }
+    await setDoc(doc(db, 'freemock', 'current'), mkDoc());
+    showToast('✔ Free mock published.' + (dropped ? ' ' + dropped + ' oldest mock(s) were dropped to stay under the size limit.' : '')); freeMockLoad();
   } catch (e) { showToast('Failed: ' + e.message, true); }
 }
 async function freeMockRemove() {
-  if (!confirm('Remove the current free mock?')) return;
-  try { const { db, doc, deleteDoc } = window.__fb; await deleteDoc(doc(db, 'freemock', 'current')); showToast('Removed.'); freeMockLoad(); }
-  catch (e) { showToast('Failed: ' + e.message, true); }
+  if (!confirm('Remove the newest free mock? The next older mock becomes the newest.')) return;
+  try {
+    const { db, doc, getDoc, setDoc, deleteDoc, serverTimestamp } = window.__fb;
+    const cur = await getDoc(doc(db, 'freemock', 'current')); const d = cur.exists() ? cur.data() : null;
+    const prev = d && Array.isArray(d.prev) ? d.prev.slice() : [];
+    if (prev.length) { const n = prev.shift(); await setDoc(doc(db, 'freemock', 'current'), { id: n.id, title: n.title, min: n.min, qs: n.qs, prev, updatedAt: serverTimestamp() }); }
+    else await deleteDoc(doc(db, 'freemock', 'current'));
+    showToast('Removed.'); freeMockLoad();
+  } catch (e) { showToast('Failed: ' + e.message, true); }
+}
+async function freeMockRemoveOld(i) {
+  if (!confirm('Remove this older free mock?')) return;
+  try {
+    const { db, doc, getDoc, setDoc, serverTimestamp } = window.__fb;
+    const cur = await getDoc(doc(db, 'freemock', 'current')); if (!cur.exists()) return;
+    const d = cur.data(), prev = Array.isArray(d.prev) ? d.prev.slice() : []; prev.splice(i, 1);
+    await setDoc(doc(db, 'freemock', 'current'), { id: d.id, title: d.title, min: d.min, qs: d.qs, prev, updatedAt: serverTimestamp() });
+    showToast('Removed.'); freeMockLoad();
+  } catch (e) { showToast('Failed: ' + e.message, true); }
 }
 
 // ---- Free PDFs: freepdf/list {items:[{key,title,note,at}]}, files in R2 under free-pdf/
