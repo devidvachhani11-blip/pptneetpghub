@@ -2240,6 +2240,9 @@ async function handleStats(request, env) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // Never serve repo/source files as public assets.
+    { const lp = decodeURIComponent(url.pathname).toLowerCase();
+      if (lp === '/worker.js' || lp === '/wrangler.toml' || lp === '/readme.md' || lp === '/.assetsignore' || lp === '/.git' || lp.startsWith('/.git/') || lp.startsWith('/.github')) return new Response('Not found', { status: 404 }); }
     // Google sign-in on iPhone/iPad: serve Firebase's sign-in helper pages from our own domain.
     if (url.pathname.startsWith('/__/auth/') || url.pathname.startsWith('/__/firebase/')) {
       const t = new URL(request.url); t.protocol = 'https:'; t.hostname = 'pptneetpghub.firebaseapp.com'; t.port = '';
