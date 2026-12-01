@@ -924,7 +924,7 @@
         <label for="fm_title">Title</label><input type="text" id="fm_title" placeholder="Free Mock Test - Week 1">
         <label for="fm_min">Time in minutes</label><input type="number" id="fm_min" value="60" min="5" max="300">
         <input type="file" id="fm_file" accept=".xlsx,.xls,.csv">
-        <div class="t-actions"><button class="btn" id="fm_read">Read file</button><button class="btn outline" id="fm_save" disabled>Publish free mock</button><button class="btn outline" id="fm_remove">Remove free mock</button></div>
+        <div class="t-actions"><button class="btn" id="fm_read">Read file</button><button class="btn outline" id="fm_save" disabled>Publish free mock</button><button class="btn outline" id="fm_older" disabled>Add as older mock</button><button class="btn outline" id="fm_remove">Remove free mock</button></div>
         <p class="hint" id="fm_status">Loading…</p>
         <div id="fm_old"></div>
         <div id="fm_prev"></div>
@@ -1518,7 +1518,8 @@ window.addEventListener('load', () => {
   q('fp_save', freePoolSave);
   q('fp_remove', freePoolRemove);
   q('fm_read', () => freeReadFile('fm'));
-  q('fm_save', freeMockSave);
+  q('fm_save', () => freeMockSave(false));
+  q('fm_older', () => freeMockSave(true));
   q('fm_remove', freeMockRemove);
   q('fpdf_add', freePdfAdd);
 });
@@ -1571,6 +1572,7 @@ async function freeReadFile(which) {
     prev.appendChild(mk('p', 'hint', Object.keys(by).sort().map(k => k + ' ' + by[k]).join(' · ')));
     if (res.errs.length) { const ul = document.createElement('ul'); res.errs.slice(0, 10).forEach(e => ul.appendChild(mk('li', null, e))); prev.appendChild(ul); }
     document.getElementById(which + '_save').disabled = !res.qs.length;
+    { const ob = document.getElementById(which + '_older'); if (ob) ob.disabled = !res.qs.length; }
     if (which === 'fp' && res.qs.length && res.qs.length < 60) prev.appendChild(mk('p', 'hint', 'Tip: you need at least 20 questions (3 trap) for one day. 600 gives 30 days.'));
   } catch (e) { showToast('Could not read the file: ' + e.message, true); }
 }
@@ -1630,15 +1632,23 @@ async function freeMockLoad() {
     } else st.textContent = 'No free mock is live.';
   } catch (e) { st.textContent = 'Could not load: ' + e.message; }
 }
-async function freeMockSave() {
+async function freeMockSave(asOlder) {
   const qs = FREE.fm.qs, title = document.getElementById('fm_title').value.trim(), min = parseInt(document.getElementById('fm_min').value, 10) || 60;
   if (!title) { showToast('Add a title.', true); return; }
   if (qs.length < 10) { showToast('A mock needs at least 10 questions.', true); return; }
   if (qs.length > 200) { showToast('Maximum 200 questions.', true); return; }
-  if (!confirm('Publish "' + title + '" with ' + qs.length + ' questions? It becomes the newest free mock. The current one stays available as an older mock.')) return;
+  if (!confirm(asOlder ? 'Add "' + title + '" (' + qs.length + ' questions) as an OLDER free mock? The newest mock stays as it is.' : 'Publish "' + title + '" with ' + qs.length + ' questions? It becomes the newest free mock. The current one stays available as an older mock.')) return;
   try {
     const { db, doc, getDoc, setDoc, serverTimestamp } = window.__fb;
     const cur = await getDoc(doc(db, 'freemock', 'current'));
+    if (asOlder) {
+      const o = { id: 'm' + Date.now().toString(36), title, min, qs };
+      if (!cur.exists()) { await setDoc(doc(db, 'freemock', 'current'), { ...o, prev: [], updatedAt: serverTimestamp() }); showToast('\u2714 Added (no other mock was live, so it is the newest).'); freeMockLoad(); return; }
+      const d = cur.data(), prev = Array.isArray(d.prev) ? d.prev.slice() : []; prev.push(o);
+      if (JSON.stringify({ id: d.id, title: d.title, min: d.min, qs: d.qs, prev }).length > 900000) { showToast('Too many mocks stored (size limit). Remove an older mock first.', true); return; }
+      await setDoc(doc(db, 'freemock', 'current'), { id: d.id, title: d.title, min: d.min, qs: d.qs, prev, updatedAt: serverTimestamp() });
+      showToast('\u2714 Added as an older free mock.'); freeMockLoad(); return;
+    }
     let prev = [];
     if (cur.exists()) { const d = cur.data(); if (d.id && Array.isArray(d.qs) && d.qs.length) prev.push({ id: d.id, title: d.title, min: d.min, qs: d.qs }); (Array.isArray(d.prev) ? d.prev : []).forEach(p => prev.push(p)); }
     const mkDoc = () => ({ id: 'm' + Date.now().toString(36), title, min, qs, prev, updatedAt: serverTimestamp() });
