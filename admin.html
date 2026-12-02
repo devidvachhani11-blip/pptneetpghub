@@ -1040,6 +1040,20 @@
         </div>
         <p class="hint" id="rd_status"></p>
       </div>
+      <div class="card">
+        <h3>Older drop pages (sample pictures)</h3>
+        <p class="hint" style="margin-top:-6px">Drops that left the 3 boxes keep their public page. Pick one here to add or remove its sample pictures (up to 3). Only the pictures change; the text of the page stays as it is. Drops that are still in the 3 boxes above are edited there.</p>
+        <label>Older drop page</label>
+        <select id="rdo_sel"><option value="">Loading...</option></select>
+        <div id="rdo_box" style="display:none;margin-top:10px">
+          <p class="hint" id="rdo_info"></p>
+          <label>Sample pictures (up to 3, shown on the public page)</label>
+          <input type="file" id="rdo_file" accept="image/png,image/jpeg,image/webp" multiple>
+          <p class="hint" id="rdo_st">Choose 2 or 3 pages from the PDF. Do not choose the answer pages. A pptneetpghub.com watermark is added automatically.</p>
+          <div id="rdo_thumbs" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+          <div class="t-actions"><button class="btn" id="rdo_save">Save pictures</button></div>
+        </div>
+      </div>
     </div>
 
     <!-- Real Test (GT) -->
@@ -3029,9 +3043,75 @@ async function loadDrops() {
       rdCount(i);
     }
     rdMarkOldest();
-    RD.loaded = true;
+    RD.loaded = true; rdoLoad(items);
     st.textContent = items.length ? 'Loaded the ' + items.length + ' saved ' + (items.length === 1 ? 'drop' : 'drops') + ', newest first.' : 'Nothing saved yet.';
   } catch (e) { st.textContent = 'Could not load: ' + e.message; }
+}
+// ---- Older drop pages: sample pictures for drops that already left the 3 boxes ----
+const RDO = { rows: {}, keys: [], slug: '' };
+async function rdoLoad(items) {
+  const sel = rdV('rdo_sel'); if (!sel) return;
+  try {
+    const { db, collection, getDocs } = window.__fb;
+    const inBox = {}; (items || []).forEach(x => { if (x && x.slug) inBox[x.slug] = true; });
+    const snap = await getDocs(collection(db, 'news')), rows = [];
+    snap.forEach(d => { const x = d.data(); if (x.section === 'drops' && x.slug && !inBox[x.slug]) rows.push(x); });
+    rows.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    RDO.rows = {}; rows.forEach(r => { RDO.rows[r.slug] = r; });
+    sel.innerHTML = '';
+    const o0 = document.createElement('option'); o0.value = ''; o0.textContent = rows.length ? 'Choose a drop page (' + rows.length + ')' : 'No older drop pages yet'; sel.appendChild(o0);
+    rows.forEach(r => { const o = document.createElement('option'); o.value = r.slug; o.textContent = (r.date || '') + ' · ' + (r.title || r.slug); sel.appendChild(o); });
+    rdV('rdo_box').style.display = 'none';
+    if (!sel.dataset.bound) {
+      sel.dataset.bound = '1';
+      sel.addEventListener('change', rdoPick);
+      rdV('rdo_file').addEventListener('change', rdoAdd);
+      rdV('rdo_save').addEventListener('click', rdoSave);
+    }
+  } catch (e) { sel.innerHTML = '<option value="">Could not load: ' + String(e.message || e).replace(/</g, '') + '</option>'; }
+}
+function rdoShow() {
+  const t = rdV('rdo_thumbs'); t.innerHTML = '';
+  RDO.keys.forEach((k, j) => {
+    const w = document.createElement('div'); w.style.cssText = 'position:relative';
+    const im = document.createElement('img'); im.src = '/dp/' + k; im.style.cssText = 'width:90px;height:120px;object-fit:cover;border-radius:6px;border:1px solid #ddd'; w.appendChild(im);
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.style.cssText = 'position:absolute;top:2px;right:2px;border:0;border-radius:50%;width:22px;height:22px;background:#c0392b;color:#fff;cursor:pointer';
+    x.addEventListener('click', () => { RDO.keys.splice(j, 1); rdoShow(); });
+    w.appendChild(x); t.appendChild(w);
+  });
+}
+function rdoPick() {
+  const slug = rdV('rdo_sel').value, box = rdV('rdo_box');
+  if (!slug || !RDO.rows[slug]) { box.style.display = 'none'; RDO.slug = ''; return; }
+  RDO.slug = slug; RDO.keys = String(RDO.rows[slug].previews || '').split('\n').map(s => s.trim()).filter(Boolean).slice(0, 3);
+  rdV('rdo_info').textContent = 'Public page: /drops/' + slug; rdV('rdo_st').textContent = 'Choose 2 or 3 pages from the PDF. Do not choose the answer pages. A pptneetpghub.com watermark is added automatically.';
+  box.style.display = ''; rdoShow();
+}
+async function rdoAdd() {
+  const inp = rdV('rdo_file'), st = rdV('rdo_st'), files = Array.from(inp.files || []);
+  try {
+    for (const f of files) {
+      if (RDO.keys.length >= 3) { st.textContent = 'Only 3 pictures are allowed. Remove one first.'; break; }
+      st.textContent = 'Adding watermark and uploading ' + f.name + '...';
+      const blob = await rdWatermark(f);
+      const base = f.name.replace(/\.[^.]+$/, '') || 'preview';
+      const key = await uploadToR2(new File([blob], base + '.png', { type: 'image/png' }), 'drop-previews', () => {});
+      RDO.keys.push(key); rdoShow();
+    }
+    if (st.textContent.indexOf('Only 3') < 0) st.textContent = 'Done. Press "Save pictures" to publish them.';
+  } catch (e) { st.textContent = 'Failed: ' + e.message; }
+  inp.value = '';
+}
+async function rdoSave() {
+  if (!RDO.slug) return;
+  const btn = rdV('rdo_save'); btn.disabled = true;
+  try {
+    const { db, doc, updateDoc, serverTimestamp } = window.__fb;
+    await updateDoc(doc(db, 'news', 'drop-' + RDO.slug), { previews: RDO.keys.slice(0, 3).join('\n'), updatedAt: serverTimestamp() });
+    RDO.rows[RDO.slug].previews = RDO.keys.slice(0, 3).join('\n');
+    showToast('\u2714 Pictures saved (live in about 2 minutes).');
+  } catch (e) { showToast('Failed: ' + e.message, true); }
+  finally { btn.disabled = false; }
 }
 async function rdRemovePage(i) {
   const slug = rdV('rd_slug' + i).value.trim();
