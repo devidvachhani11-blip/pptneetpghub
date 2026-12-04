@@ -615,6 +615,35 @@
       </div>
 
       <div class="card">
+        <h3>Add a payment you received outside the website</h3>
+        <p class="hint" style="margin-top:-6px">Telegram, WhatsApp or direct UPI. It counts in Home totals (this month, all time) exactly like a website payment. This does not give access: use Members → Grant access for that, or fill the amount there.</p>
+        <label>Buyer's email</label>
+        <input type="email" id="mp_email" placeholder="buyer@gmail.com">
+        <div class="price-row" style="gap:10px;flex-wrap:wrap">
+          <div style="flex:1;min-width:110px"><label>Amount (₹)</label><input type="number" id="mp_amt" min="1" step="1" placeholder="500"></div>
+          <div style="flex:1;min-width:150px"><label>Date paid</label><input type="date" id="mp_date"></div>
+        </div>
+        <label>Paid via</label>
+        <select id="mp_via" style="max-width:220px"><option value="telegram">Telegram UPI</option><option value="whatsapp">WhatsApp UPI</option><option value="upi">Other UPI</option><option value="cash">Cash / other</option></select>
+        <label>UTR (optional)</label>
+        <input type="text" id="mp_utr" placeholder="12-digit UTR if you have it" style="max-width:260px">
+        <label>Note (optional)</label>
+        <input type="text" id="mp_note" placeholder="e.g. renewal, friend referral">
+        <button class="btn" id="mp_add">Add payment</button>
+      </div>
+
+      <div class="card">
+        <h3>Members with no payment record</h3>
+        <p class="hint" style="margin-top:-6px">Members you approved by hand earlier. Add what they paid so your total is complete. Date used is the day they were added. Skip free or gifted members.</p>
+        <div id="mp_missing"><div class="empty">Loading…</div></div>
+      </div>
+
+      <div class="card">
+        <h3>Manual payments</h3>
+        <div id="mp_list"><div class="empty">Loading…</div></div>
+      </div>
+
+      <div class="card">
         <h3>Recently reviewed</h3>
         <div id="historyList"><div class="empty">Loading…</div></div>
       </div>
@@ -1316,6 +1345,12 @@
         <input type="text" id="m_note" placeholder="e.g. paid 500 on 1 Oct, UTR 123456">
         <label>Access ends on (empty = no end date)</label>
         <input type="date" id="m_end" style="max-width:190px">
+        <label>Amount paid (₹) <span style="font-weight:400;color:var(--gray)">— fill this if they paid you outside the website, so it counts in your total</span></label>
+        <input type="number" id="m_paid" min="0" step="1" placeholder="e.g. 500 (leave empty if none)" style="max-width:190px">
+        <label>Paid via</label>
+        <select id="m_via" style="max-width:220px"><option value="telegram">Telegram UPI</option><option value="whatsapp">WhatsApp UPI</option><option value="upi">Other UPI</option><option value="cash">Cash / other</option></select>
+        <label>UTR (optional)</label>
+        <input type="text" id="m_utr" placeholder="12-digit UTR if you have it" style="max-width:260px">
         <button class="btn" id="addMemberBtn">Grant access</button>
       </div>
 
@@ -4683,18 +4718,26 @@ async function addMember() {
   const email = document.getElementById('m_email').value.trim().toLowerCase();
   const note = document.getElementById('m_note').value.trim();
   const end = document.getElementById('m_end').value;
+  const paidAmt = Number(document.getElementById('m_paid').value) || 0;
+  const paidVia = document.getElementById('m_via').value, paidUtr = document.getElementById('m_utr').value.trim();
   if (!email || !email.includes('@')) { showToast('Enter a valid email.', true); return; }
+  if (paidAmt > 0 && await mpAlreadyPaid(email) && !confirm(email + ' already has a recorded payment. Add this ₹' + paidAmt + ' as another payment (for example a renewal)?')) return;
   try {
-    const rec = { note: note || '', expiresAt: end ? Timestamp.fromMillis(endOfDayMs(end)) : null, addedAt: serverTimestamp() };
+    const rec = { note: note || (paidAmt > 0 ? 'Paid ₹' + paidAmt + ' via ' + mpViaLabel(paidVia) : ''), expiresAt: end ? Timestamp.fromMillis(endOfDayMs(end)) : null, addedAt: serverTimestamp() };
     try {
       const old = await window.__fb.getDoc(doc(db, 'members', email));
       if (old.exists() && old.data().memberId) rec.memberId = old.data().memberId;      // keep their ID
       else rec.memberId = newMemberId(await usedMemberIds());
     } catch (e) {}
     await setDoc(doc(db, 'members', email), rec);
-    showToast('Access granted: ' + email + (end ? ' until ' + shortDate(endOfDayMs(end)) : ' (no end date)'));
-    document.getElementById('m_email').value = ''; document.getElementById('m_note').value = '';
-    loadMembersList();
+    let payMsg = '';
+    if (paidAmt > 0) {
+      try { await mpRecord({ email: email, amount: paidAmt, via: paidVia, utr: paidUtr, ms: Date.now() }); payMsg = ' · ₹' + paidAmt + ' recorded in payments'; }
+      catch (pe) { payMsg = ' · BUT payment not recorded: ' + pe.message; }
+    }
+    showToast('Access granted: ' + email + (end ? ' until ' + shortDate(endOfDayMs(end)) : ' (no end date)') + payMsg, !!payMsg && payMsg.indexOf('BUT') > -1);
+    ['m_email','m_note','m_paid','m_utr'].forEach(i => { document.getElementById(i).value = ''; });
+    loadMembersList(); try { loadPayments(); } catch (e) {}
   } catch (e) { showToast('Failed to grant access: ' + e.message, true); }
 }
 
@@ -5150,11 +5193,12 @@ async function loadHome() {
     const active = cnt.live + cnt.soon + cnt.none;
 
     // revenue by month (approved payments, India time)
-    const byMonth = {}; let total = 0, nPaid = 0;
+    const byMonth = {}; let total = 0, nPaid = 0, manTotal = 0, manN = 0;
     paid.forEach(d => {
       const p = d.data(), ms = tsMs(p.reviewedAt) || tsMs(p.createdAt) || 0, amt = Number(p.amount) || 0;
       if (!ms) return;
       const k = monthKey(ms); byMonth[k] = (byMonth[k] || 0) + amt; total += amt; nPaid++;
+      if (p.manual) { manTotal += amt; manN++; }
     });
     const now = Date.now(), thisK = monthKey(now);
     const keys = [];
@@ -5192,7 +5236,7 @@ async function loadHome() {
       const wrap = mk('div'); wrap.appendChild(bar); row.appendChild(wrap);
       row.appendChild(mk('em', null, rupee(v))); revEl.appendChild(row);
     });
-    revEl.appendChild(mk('p', 'hint', 'Counted from approved payments, by the month you approved them.'));
+    revEl.appendChild(mk('p', 'hint', 'Counted from approved payments, by the month you approved them. All time ' + rupee(total) + ' = website ' + rupee(total - manTotal) + ' + manual ' + rupee(manTotal) + ' (' + manN + ' manual).'));
 
     // files nobody opens
     fileEl.innerHTML = '';
@@ -6145,6 +6189,7 @@ function paymentRow(id, p, withActions) {
   row.appendChild(top);
   row.appendChild(mk('div', 'mail', p.email || '—'));
   if (p.telegram) row.appendChild(mk('div', 'mail', 'Telegram: ' + p.telegram));
+  if (p.manual) row.appendChild(mk('div', 'mail', 'Manual · ' + mpViaLabel(p.via) + (p.note ? ' · ' + p.note : '')));
 
   const utrLine = mk('div', 'utr-line');
   utrLine.appendChild(mk('span', 'utr', id));
@@ -6487,6 +6532,105 @@ async function rejectPayment(utr, p) {
     new MutationObserver(flag).observe(area, { attributes: true, attributeFilter: ['style'] }); flag();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+</script>
+
+<script>
+/* Manual payments: money received outside the website (Telegram, WhatsApp, other UPI). Stored in payments as approved + manual:true so every total counts it. */
+const MP_VIA = { telegram: 'Telegram UPI', whatsapp: 'WhatsApp UPI', upi: 'Other UPI', cash: 'Cash / other' };
+function mpViaLabel(v) { return MP_VIA[v] || 'Manual'; }
+function mpPrice() { const v = parseInt((document.getElementById('priceInput') || {}).value, 10); return v > 0 ? v : 500; }
+function mpDateMs(d) { return Date.parse(d + 'T12:00:00+05:30'); }
+async function mpAlreadyPaid(email) {
+  try {
+    const { db, collection, getDocs, query, where } = window.__fb;
+    const s = await getDocs(query(collection(db, 'payments'), where('email', '==', email)));
+    let yes = false; s.forEach(d => { if (d.data().status === 'approved') yes = true; });
+    return yes;
+  } catch (e) { return false; }
+}
+async function mpRecord(o) {
+  const { db, doc, getDoc, setDoc, Timestamp } = window.__fb;
+  const email = String(o.email || '').trim().toLowerCase(), amount = Number(o.amount);
+  if (!email.includes('@')) throw new Error('Enter a valid email.');
+  if (!(amount > 0)) throw new Error('Enter the amount paid.');
+  let id = String(o.utr || '').trim();
+  if (id) {
+    if (!/^[A-Za-z0-9]{6,30}$/.test(id)) throw new Error('UTR looks wrong. Leave it empty if unsure.');
+    if ((await getDoc(doc(db, 'payments', id))).exists()) throw new Error('This UTR is already recorded.');
+  } else id = 'MAN-' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
+  const ts = Timestamp.fromMillis(o.ms || Date.now());
+  await setDoc(doc(db, 'payments', id), { email: email, name: '', utr: id, amount: amount, status: 'approved', kind: 'manual', manual: true, via: o.via || 'upi', note: o.note || '', createdAt: ts, reviewedAt: ts });
+  return id;
+}
+async function mpLoadAll() {
+  const { db, collection, getDocs, query, where } = window.__fb;
+  const miss = document.getElementById('mp_missing'), list = document.getElementById('mp_list');
+  if (!miss || !list) return;
+  try {
+    const [mem, paid, man] = await Promise.all([getDocs(collection(db, 'members')), getDocs(query(collection(db, 'payments'), where('status', '==', 'approved'))), getDocs(query(collection(db, 'payments'), where('manual', '==', true)))]);
+    const paidSet = {}; paid.forEach(d => { const e = String(d.data().email || '').toLowerCase(); if (e) paidSet[e] = 1; });
+    // manual list
+    const ml = []; man.forEach(d => ml.push({ id: d.id, p: d.data() }));
+    ml.sort((a, b) => tsMs(b.p.reviewedAt) - tsMs(a.p.reviewedAt));
+    list.innerHTML = '';
+    let mt = 0; ml.forEach(x => { mt += Number(x.p.amount) || 0; });
+    if (!ml.length) list.appendChild(mk('div', 'empty', 'No manual payments yet.'));
+    else list.appendChild(mk('p', 'hint', ml.length + ' manual payments · total ' + rupee(mt)));
+    ml.slice(0, 60).forEach(x => {
+      const row = mk('div', 'pay-row done'), top = mk('div', 'top');
+      top.appendChild(mk('div', 'who', x.p.email || '—')); top.appendChild(mk('div', 'amt', '₹' + (x.p.amount != null ? x.p.amount : '—'))); row.appendChild(top);
+      row.appendChild(mk('div', 'mail', mpViaLabel(x.p.via) + ' · ' + shortDate(tsMs(x.p.reviewedAt) || tsMs(x.p.createdAt)) + (x.p.note ? ' · ' + x.p.note : '') + ' · ' + x.id));
+      const act = mk('div', 'actions'), del = mk('button', 'btn mini danger', 'Delete');
+      del.onclick = async () => { if (!confirm('Delete this ₹' + x.p.amount + ' payment of ' + x.p.email + '? It will leave your totals.')) return; try { await window.__fb.deleteDoc(window.__fb.doc(window.__fb.db, 'payments', x.id)); showToast('Deleted'); mpLoadAll(); } catch (e) { showToast('Could not delete: ' + e.message, true); } };
+      act.appendChild(del); row.appendChild(act); list.appendChild(row);
+    });
+    // members without payment
+    const rows = [];
+    mem.forEach(d => { const m = d.data(); if (m.noPayment) return; if (paidSet[d.id.toLowerCase()]) return; rows.push({ id: d.id, m: m }); });
+    rows.sort((a, b) => (tsMs(a.m.addedAt) || 0) - (tsMs(b.m.addedAt) || 0));
+    miss.innerHTML = '';
+    if (!rows.length) { miss.appendChild(mk('div', 'empty', 'Every member has a payment record.')); return; }
+    const price = mpPrice(), ctl = [];
+    const head = mk('div', 'actions'); head.style.marginBottom = '10px';
+    const all = mk('button', 'btn mini approve', 'Add all (' + rows.length + ')'); head.appendChild(all); miss.appendChild(head);
+    rows.forEach(r => {
+      const row = mk('div', 'pay-row'), top = mk('div', 'top');
+      top.appendChild(mk('div', 'who', r.id)); row.appendChild(top);
+      const ms = tsMs(r.m.addedAt) || tsMs(r.m.renewedAt) || Date.now();
+      row.appendChild(mk('div', 'mail', 'Added ' + shortDate(ms) + (r.m.note ? ' · ' + r.m.note : '')));
+      const line = mk('div', 'price-row'); line.style.cssText = 'gap:8px;flex-wrap:wrap;margin-top:8px';
+      const amt = document.createElement('input'); amt.type = 'number'; amt.min = '1'; amt.value = String(price); amt.style.cssText = 'max-width:100px';
+      const via = document.createElement('select'); via.style.cssText = 'max-width:150px'; Object.keys(MP_VIA).forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = MP_VIA[k]; via.appendChild(o); });
+      const add = mk('button', 'btn mini approve', 'Add'), skip = mk('button', 'btn mini', 'Skip (free)');
+      const doAdd = async () => { await mpRecord({ email: r.id, amount: amt.value, via: via.value, ms: ms, note: 'old manual approval' }); };
+      add.onclick = async () => { try { await doAdd(); showToast('Added ₹' + amt.value + ' for ' + r.id); mpLoadAll(); loadHome && loadHome(); } catch (e) { showToast(e.message, true); } };
+      skip.onclick = async () => { try { await window.__fb.updateDoc(window.__fb.doc(window.__fb.db, 'members', r.id), { noPayment: true }); mpLoadAll(); } catch (e) { showToast('Could not skip: ' + e.message, true); } };
+      [amt, via, add, skip].forEach(x => line.appendChild(x)); row.appendChild(line); miss.appendChild(row);
+      ctl.push({ doAdd: doAdd, amt: amt, id: r.id });
+    });
+    all.onclick = async () => {
+      const sum = ctl.reduce((t, c) => t + (Number(c.amt.value) || 0), 0);
+      if (!confirm('Add ' + ctl.length + ' payments, total ₹' + sum + '?\nUse Skip first for free or gifted members.')) return;
+      let ok = 0, bad = 0; for (const c of ctl) { try { await c.doAdd(); ok++; } catch (e) { bad++; } }
+      showToast(ok + ' added' + (bad ? ', ' + bad + ' failed' : ''), !!bad); mpLoadAll(); try { loadHome(); } catch (e) {}
+    };
+  } catch (e) { miss.innerHTML = '<div class="empty">Could not load (' + String(e.message || e).slice(0, 80) + '). Publish the new firestore.rules first.</div>'; }
+}
+(function () {
+  const _lp = loadPayments;
+  loadPayments = async function () { await _lp(); mpLoadAll(); const d = document.getElementById('mp_date'); if (d && !d.value) d.value = ymd(Date.now()); const a = document.getElementById('mp_amt'); if (a && !a.value) a.value = mpPrice(); };
+  const b = document.getElementById('mp_add');
+  if (b) b.addEventListener('click', async () => {
+    const email = document.getElementById('mp_email').value.trim().toLowerCase(), amt = Number(document.getElementById('mp_amt').value), d = document.getElementById('mp_date').value || ymd(Date.now());
+    if (email.includes('@') && await mpAlreadyPaid(email) && !confirm(email + ' already has a recorded payment. Add this as another payment (for example a renewal)?')) return;
+    try {
+      await mpRecord({ email: email, amount: amt, ms: mpDateMs(d), via: document.getElementById('mp_via').value, utr: document.getElementById('mp_utr').value, note: document.getElementById('mp_note').value.trim() });
+      showToast('Payment of ₹' + amt + ' added for ' + email);
+      ['mp_email', 'mp_utr', 'mp_note'].forEach(i => { document.getElementById(i).value = ''; });
+      mpLoadAll(); try { loadHome(); } catch (e) {} try { loadPayments(); } catch (e) {}
+    } catch (e) { showToast(e.message, true); }
+  });
 })();
 </script>
 </body>
