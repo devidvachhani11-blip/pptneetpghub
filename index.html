@@ -3302,7 +3302,7 @@ function showInApp(failed) {
 // FREE TIER (new code). Reads only freepool / freemock / freepdf.
 // It never reads or writes any premium collection.
 // =====================================================================
-const FD = { off: false, was: false, pool: undefined, mock: undefined, pdfs: undefined, fc: undefined, run: null, tick: null };
+const FD = { ig: undefined, off: false, was: false, pool: undefined, mock: undefined, pdfs: undefined, fc: undefined, run: null, tick: null };
 // Back on phones: the free space screens (practice, mock, PDFs, cards, results) each take one Back step, and a top Back bar stays in view
 (function () { let v; Object.defineProperty(FD, "view", { configurable: true, enumerable: true, get() { return v; }, set(x) { v = x; fdNavSync(); } }); })();
 function fdNavSync() {
@@ -3350,7 +3350,8 @@ async function fdLoadAll() {
   try {
     const snap = await getDocs(collection(db, "freepool"));
     let meta = null; const parts = [];
-    snap.forEach(d => { if (d.id === "meta") meta = d.data(); else if (/^fp_\d+$/.test(d.id)) parts.push([parseInt(d.id.slice(3), 10), d.data().q || []]); });
+    FD.ig = null;
+    snap.forEach(d => { if (d.id === "ig_free") { const x = d.data(); FD.ig = Array.isArray(x.qs) && x.qs.length ? x : null; } else if (d.id === "meta") meta = d.data(); else if (/^fp_\d+$/.test(d.id)) parts.push([parseInt(d.id.slice(3), 10), d.data().q || []]); });
     parts.sort((a, b) => a[0] - b[0]);
     const all = []; parts.forEach(p => p[1].forEach(q => all.push(q)));
     FD.pool = (meta && all.length >= 20) ? all : null;
@@ -3419,6 +3420,8 @@ function fdHome() {
     const tc = fdEl("div", "fd-today"); const tx = fdEl("div"); tx.appendChild(fdEl("b", null, "Today's 20 questions")); tx.appendChild(fdEl("small", null, ld ? "Loading…" : (FD.pool ? (pd ? "Done today. New questions tomorrow." : "3 trap questions. Instant feedback.") : "Coming soon")));
     const tb = fdEl("button", "fd-btn gold", pd ? "Open" : "Start \u2192"); tb.type = "button"; if (!FD.pool) tb.disabled = true; else tb.onclick = fdPracticeStart;
     tc.appendChild(tx); tc.appendChild(tb); m.appendChild(tc); }
+  if (FD.ig) { const gd = fdGet("ig:" + day), ic = fdEl("div", "fd-today"); const ix = fdEl("div"); ix.appendChild(fdEl("b", null, "Integrated: today's " + fdIgList().length)); ix.appendChild(fdEl("small", null, gd ? "Done today. New questions tomorrow." : "Clinical MCQs that mix 2 or more subjects. Instant feedback."));
+    const ib = fdEl("button", "fd-btn gold", gd ? "Open" : "Start \u2192"); ib.type = "button"; ib.onclick = fdIgStart; ic.appendChild(ix); ic.appendChild(ib); m.appendChild(ic); }
   // hero: Daily Drug Guess
   const dg = fdGet("dg:" + day);
   const hero = fdEl("div", "fd-hero");
@@ -3701,6 +3704,7 @@ function fdRunPaint() {
     if (q.e) card.appendChild(fdEl("div", "fd-exp", q.e));
     if (q.t && q.tn) card.appendChild(fdEl("div", "fd-trapn", "Trap: " + q.tn));
     else if (q.t) card.appendChild(fdEl("div", "fd-trapn", "This was a trap question."));
+    if (c.kind === "integrated") { const rb = fdEl("button", "fd-btn", "Report a mistake"); rb.type = "button"; rb.onclick = () => fdIgReport(q, r.i); card.appendChild(rb); }
   }
   const row = fdEl("div", "fd-row");
   if (timer && r.i > 0) { const p = fdEl("button", "fd-btn", "Previous"); p.type = "button"; p.onclick = () => { r.i--; fdRunPaint(); }; row.appendChild(p); }
@@ -3787,12 +3791,40 @@ function fdResult(cfg, rec) {
     d.appendChild(fdEl("div", null, "Answer: " + String.fromCharCode(65 + q.a) + ". " + q.o[q.a]));
     if (q.e) d.appendChild(fdEl("div", "fd-exp", q.e));
     if (q.t && q.tn) d.appendChild(fdEl("div", "fd-trapn", "Trap: " + q.tn));
+    if (cfg.kind === "integrated") { const rb = fdEl("button", "fd-btn", "Report a mistake"); rb.type = "button"; rb.onclick = () => fdIgReport(q, i); d.appendChild(rb); }
     rv.appendChild(d);
   });
   const up = fdEl("div", "fd-row"); const ub = fdEl("button", "fd-btn gold", "Get the full question bank with Premium"); ub.type = "button"; ub.onclick = fdGoPremium; up.appendChild(ub); rv.appendChild(up);
   m.appendChild(rv);
   window.scrollTo(0, 0);
 }
+
+
+// ---------- Integrated (free): 10 multi-subject clinical MCQs a day, the first 10 of the premium 20 ----------
+function fdIgList() { const d = FD.ig; if (!d) return []; const b = igIdx(d); return d.qs.filter(q => q && q.b === b && q.q && Array.isArray(q.o)).sort((a, c) => (a.n || 0) - (c.n || 0)); }
+function fdTabs(active) {
+  const row = fdEl("div", "fd-row");
+  [["p", "Today's 20", fdPracticeStart], ["ig", "Integrated", fdIgStart]].forEach(t => { const b = fdEl("button", "fd-btn" + (active === t[0] ? " navy" : ""), t[1]); b.type = "button"; b.onclick = t[2]; row.appendChild(b); });
+  return row;
+}
+function fdIgStart() {
+  if (!FD.ig) { showToast("Integrated questions are coming soon.", true); return; }
+  const day = istDay(Date.now()), list = fdIgList(), key = "ig:" + day, done = fdGet(key);
+  const qs = list.map(q => ({ q: q.q, o: q.o, a: q.a, e: q.e, s: q.c || q.s, id: q.id }));
+  const m = fdMain(); m.innerHTML = ""; FD.view = "start";
+  const card = fdEl("div", "fd-card");
+  card.appendChild(fdTabs("ig"));
+  card.appendChild(fdEl("h2", null, "Integrated: today's " + qs.length));
+  card.appendChild(fdEl("p", null, "Clinical MCQs that mix 2 or more subjects, the way INICET and NEET PG ask them. Instant feedback. New set tomorrow. Premium members get 20 every day."));
+  const cfgBase = { kind: "integrated", title: "Integrated Practice", qs, key, mode: "instant" };
+  const row = fdEl("div", "fd-row");
+  const b1 = fdEl("button", "fd-btn gold", "Start"); b1.type = "button"; b1.disabled = !qs.length; b1.onclick = () => fdRunStart(cfgBase); row.appendChild(b1);
+  card.appendChild(row);
+  if (done) { const rr = fdEl("div", "fd-row"); const v = fdEl("button", "fd-btn", "View my last result today"); v.type = "button"; v.onclick = () => fdResult(cfgBase, done); rr.appendChild(v); card.appendChild(rr); }
+  const bk = fdEl("div", "fd-row"); const bb = fdEl("button", "fd-btn", "Back"); bb.type = "button"; bb.onclick = fdHome; bk.appendChild(bb); card.appendChild(bk);
+  m.appendChild(card);
+}
+function fdIgReport(q, i) { openReport({ kind: "test", testId: "ig_free", title: "Integrated question", questionNo: q.id || (i + 1), questionText: q.q }); }
 
 // ---------- Daily Practice ----------
 function fdPracticeStart() {
@@ -3801,6 +3833,7 @@ function fdPracticeStart() {
   const done = fdGet(key);
   const m = fdMain(); m.innerHTML = ""; FD.view = "start";
   const card = fdEl("div", "fd-card");
+  if (FD.ig) card.appendChild(fdTabs("p"));
   card.appendChild(fdEl("h2", null, "Today's 20"));
   card.appendChild(fdEl("p", null, "Same 20 questions for everyone today, with " + qs.filter(q => q.t).length + " trap questions. New set tomorrow."));
   const row = fdEl("div", "fd-row");
@@ -5130,9 +5163,9 @@ async function sendReport() {
     const data = { email: String(currentUser.email || "").toLowerCase(), kind: c.kind, title: String(c.title || "").slice(0, 120), message: msg.slice(0, 500), status: "open", createdAt: serverTimestamp() };
     if (c.kind === "resource") { data.resourceId = c.resourceId || ""; if (c.page) data.page = String(c.page); }
     else { data.testId = c.testId || ""; data.questionNo = String(c.questionNo || ""); data.questionText = String(c.questionText || "").slice(0, 160); }
-    const ref = await addDoc(collection(db, "reports"), data);
+    const ref = await addDoc(collection(db, isPaidMember ? "reports" : "freereports"), data);
     try { localStorage.setItem("pptRpDay", JSON.stringify({ d: day, n: rec.n + 1 })); } catch (e) {}
-    notifyReport(ref.id);
+    if (isPaidMember) notifyReport(ref.id);
     closeReport();
     showToast("Thank you. We will check it and fix it if needed.");
   } catch (e) {
@@ -5849,7 +5882,7 @@ document.getElementById("trOverlay").addEventListener("click", (e) => {
     if (TR.phase === "result" || TR.phase === "review") whyApply(qi);
     return;
   }
-  if (act === "report") { const qi = Number(b.dataset.i), q = t.qs[qi], ref = trRefOf(qi); return openReport({ kind: "test", testId: ref.t, title: t.practice ? "Practice question" : t.refs ? "Mistake notebook question" : t.title, questionNo: ref.i + 1, questionText: q ? q.q : "" }); }
+  if (act === "report") { const qi = Number(b.dataset.i), q = t.qs[qi], ref = trRefOf(qi); return openReport({ kind: "test", testId: ref.t, title: t.ig ? "Integrated question" : t.practice ? "Practice question" : t.refs ? "Mistake notebook question" : t.title, questionNo: (t.ig && q && q.id) ? q.id : ref.i + 1, questionText: q ? q.q : "" }); }
   if (act === "nbsave") {
     const qi = Number(b.dataset.i), ref = trRefOf(qi);
     return loadNotebook().then(() => { nbToggleSaved(ref.t, ref.i, t.qs[qi]); if (TR.phase === "review") trRenderReview(); else trRenderRun(); });
@@ -5890,6 +5923,7 @@ document.getElementById("trOverlay").addEventListener("click", (e) => {
   if (act === "duelshare") return duelShare(t.duel.code, myLabel());
   if (act === "gtnew") return gtNewAttempt();
   if (act === "retake") {
+    if (t && t.ig) return igStart();
     if (t && t.practice) return prStart(t.nPick, t.pmode);
     if (t && t.duel) { trCloseOverlay(); PLAY.duels = null; PLAY.sec = "duel"; return setLibView("community"); }
     if (t && t.gt) return gtNewAttempt();
@@ -6693,7 +6727,7 @@ async function nbLoadTests() {
   const ids = Array.from(new Set(NB.items.map(x => x.t))).filter(id => !(id in NB.tests));
   const { db, doc, getDoc } = window.__fb;
   await Promise.all(ids.map(async id => {
-    try { const s = await getDoc(doc(db, id.indexOf("pr_") === 0 ? "practice" : "tests", id)); NB.tests[id] = s.exists() ? { qs: Array.isArray(s.data().qs) ? s.data().qs : [], title: s.data().title || (id.indexOf("pr_") === 0 ? "Practice · " + (s.data().subject || "") : ""), subject: s.data().subject || "" } : null; }
+    try { const s = await getDoc(doc(db, /^(pr|ig)_/.test(id) ? "practice" : "tests", id)); NB.tests[id] = s.exists() ? { qs: Array.isArray(s.data().qs) ? s.data().qs : [], title: s.data().title || (/^(pr|ig)_/.test(id) ? "Practice · " + (s.data().subject || "") : ""), subject: s.data().subject || "" } : null; }
     catch (e) { NB.tests[id] = undefined; }
   }));
   // drop questions that were deleted or changed since they were added
@@ -7326,6 +7360,7 @@ const HUB = { page: null, tgOpen: false };
 // Which exam does a test (or a practice pool) belong to? Used so INICET has its own progress report and notebook.
 function exOf(id, title) {
   id = String(id || "");
+  if (id === "practice:integrated" || id === "ig_all") return lib.exam;      // one integrated set for both exams
   const it = ALL.find(x => x.testId === id);
   if (it) return isInicet(it) ? "INICET" : "NEET PG";
   if (id.indexOf("practice:") === 0 && PR.index && PR.index.subjects) { const e = PR.index.subjects.find(x => "practice:" + x.slug === id); if (e) return /inicet/i.test(e.subject || "") ? "INICET" : "NEET PG"; }
@@ -8153,7 +8188,7 @@ function prUsedToday() {
   let a = 0, b = 0;
   try { a = Number(localStorage.getItem(prUsedKey())) || 0; } catch (e) {}
   const start = Date.parse(prDay() + "T00:00:00+05:30");
-  try { MY_ATTEMPTS.forEach(x => { if (String(x.testId).indexOf("practice:") === 0 && x.t >= start) b += Number(x.total) || 0; }); } catch (e) {}
+  try { MY_ATTEMPTS.forEach(x => { if (String(x.testId).indexOf("practice:") === 0 && x.testId !== "practice:integrated" && x.t >= start) b += Number(x.total) || 0; }); } catch (e) {}
   return Math.max(a, b);
 }
 function prAddUsed(n) { try { localStorage.setItem(prUsedKey(), String(prUsedToday() + n)); } catch (e) {} }
@@ -8177,6 +8212,13 @@ function paintPractice() {
   if ((lib.exam === "INICET" && !prHasIni()) || !ix || !ix.total || !libLoaded || libError || !currentUser || lib.q) { box.style.display = "none"; return; }
   box.innerHTML = ""; box.style.display = "";
   box.appendChild(libEl("h4", null, "Practice"));
+  if (IG.doc === undefined) igLoad();
+  if (IG.doc) {
+    const tabs = libEl("div", "pr-row");
+    [["pool", "Question bank"], ["ig", "Integrated"]].forEach(m => { const bt = libEl("button", "pr-n" + ((PR.tab || "pool") === m[0] ? " on" : ""), m[1]); bt.type = "button"; bt.onclick = () => { PR.tab = m[0]; paintPractice(); }; tabs.appendChild(bt); });
+    box.appendChild(tabs);
+    if (PR.tab === "ig") { igPaint(box); return; }
+  }
   box.appendChild(libEl("p", "sub", "Random questions from our whole question bank, new ones first. Your wrong answers go to the Mistake notebook."));
   const ents = ix.subjects;
   const hx = ents.find(x => String(x.subject || "").replace(/\s/g, "").toLowerCase() === lib.exam.replace(/\s/g, "").toLowerCase());
@@ -8220,6 +8262,43 @@ function paintPractice() {
   if (lim > 0) box.appendChild(libEl("p", "sub", left > 0 ? "Today: " + (lim - left) + " of " + lim + " questions done. " + left + " left." : "You finished your " + lim + " practice questions for today. Come back tomorrow. Your Mistake notebook is always open."));
   const go = libEl("button", "pr-go", left > 0 ? "Start practice" : "Come back tomorrow"); go.type = "button"; go.disabled = !(left > 0); go.onclick = () => prStart(PR.n, PR.mode);
   box.appendChild(go);
+}
+// ---------- Integrated questions: multi-subject clinical MCQs, 20 a day, one set for NEET PG and INICET ----------
+const IG = { doc: undefined, loading: null };
+function igIdx(d) { const nb = Math.max(1, Number(d.blocks) || 1), day = istDay(Date.now()); return (((day - (Number(d.start) || day)) % nb) + nb) % nb; }
+function igTodayList(d) { const b = igIdx(d); return d.qs.map((q, i) => ({ q: q, i: i })).filter(x => x.q && x.q.b === b && x.q.q && Array.isArray(x.q.o)).sort((a, c) => (a.q.n || 0) - (c.q.n || 0)); }
+function igLoad() {
+  if (IG.loading || IG.doc !== undefined) return;
+  IG.loading = (async () => {
+    try {
+      const { db, doc, getDoc } = window.__fb;
+      const s = await getDoc(doc(db, "practice", "ig_all"));
+      IG.doc = s.exists() && Array.isArray(s.data().qs) && s.data().qs.length ? s.data() : null;
+    } catch (e) { console.error("Integrated load", e); IG.doc = null; }
+    IG.loading = null;
+    paintPractice();
+  })();
+}
+function igPaint(box) {
+  const d = IG.doc, items = igTodayList(d);
+  box.appendChild(libEl("p", "sub", "Each question mixes 2 or more subjects, the way INICET and NEET PG ask clinical cases. Instant answers. " + items.length + " new questions every day. Wrong answers go to your Mistake notebook."));
+  const start = Date.parse(prDay() + "T00:00:00+05:30"); let done = false;
+  try { MY_ATTEMPTS.forEach(x => { if (x.testId === "practice:integrated" && x.t >= start) done = true; }); } catch (e) {}
+  if (done) box.appendChild(libEl("p", "sub", "Done for today. You can practise these again. New questions tomorrow."));
+  const go = libEl("button", "pr-go", done ? "Practise again" : "Start today's " + items.length); go.type = "button"; go.disabled = !items.length; go.onclick = igStart;
+  box.appendChild(go);
+}
+function igStart() {
+  const d = IG.doc; if (!d) return;
+  const items = igTodayList(d);
+  if (!items.length) { showToast("No integrated questions today.", true); return; }
+  trOverlay().classList.add("on"); navPush("test", NAV_TEST); document.body.style.overflow = "hidden";
+  const mk = x => Object.assign({}, x.q, { s: x.q.s || "Medicine", e: (x.q.c ? "Subjects tested: " + x.q.c + ". " : "") + (x.q.e || "") });
+  TR.t = { id: "__practice__", practice: true, ig: true, slug: "integrated", sel: "__all", nPick: items.length, pmode: "instant",
+    title: "Integrated · " + items.length + " questions", subject: "Mixed", mode: "instant", duration: 0, plus: 1, minus: 0,
+    qs: items.map(mk), origs: items.map(x => x.q), refs: items.map(x => ({ t: "ig_all", i: x.i, k: "q:" + (x.q.id || x.i) })) };
+  TR.phase = "run"; TR.pal = false; TR.filter = "All"; TR.res = null; TR.prev = null; TR.blocks = []; TR.blk = -1;
+  trFresh(); trStartTimer(); trRender();
 }
 async function prStart(n, mode) {
   n = [10, 30, 50].indexOf(Number(n)) > -1 ? Number(n) : 30;

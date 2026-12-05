@@ -516,6 +516,7 @@
     <div class="tabs">
       <button class="tab-btn g-prem active" data-panel="homePanel">Home</button>
       <button class="tab-btn g-free" data-panel="freePoolPanel">Free pool (600)</button>
+      <button class="tab-btn g-free" data-panel="igPanel">Integrated (200)</button>
       <button class="tab-btn g-free" data-panel="freeMockPanel">Free mock</button>
       <button class="tab-btn g-free" data-panel="freePdfPanel">Free PDF</button>
       <button class="tab-btn g-free" data-panel="freeResPanel">Free users &amp; results</button>
@@ -946,6 +947,16 @@
         <div id="fp_prev"></div>
       </div>
     </div>
+    <div id="igPanel" style="display:none;">
+      <div class="card">
+        <h3>Integrated questions (multi-subject clinical MCQs)</h3>
+        <p class="hint" style="margin-top:-6px">One set for NEET PG and INICET. Premium gets 20 a day, free gets the first 10 of each day. Excel/CSV columns: <b>Subject, Combo, Question, A, B, C, D, Answer, Explanation</b>. The number of questions must be a multiple of 20 (20 = one day). <b>Add</b> keeps what is already live and appends the new days at the end. <b>Replace</b> removes the old set and starts again from day 1.</p>
+        <input type="file" id="ig_file" accept=".xlsx,.xls,.csv">
+        <div class="t-actions"><button class="btn" id="ig_read">Read file</button><button class="btn outline" id="ig_add" disabled>Add days to live set</button><button class="btn outline" id="ig_replace" disabled>Replace whole set</button><button class="btn outline" id="ig_remove">Remove set</button></div>
+        <p class="hint" id="ig_status">Loading…</p>
+        <div id="ig_prev"></div>
+      </div>
+    </div>
     <div id="freeMockPanel" style="display:none;">
       <div class="card">
         <h3>Free mock test (1 per week)</h3>
@@ -996,7 +1007,7 @@
       <div class="card">
         <h3>Results (newest 500)</h3>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <select id="fr_kind"><option value="">All</option><option value="practice">Daily practice</option><option value="mock">Free mock</option></select>
+          <select id="fr_kind"><option value="">All</option><option value="practice">Daily practice</option><option value="mock">Free mock</option><option value="integrated">Integrated</option></select>
           <input type="text" id="fr_q" placeholder="Search email" style="flex:1;min-width:140px">
           <button class="btn outline" id="fr_csv" style="flex:0 0 auto">Download CSV</button>
         </div>
@@ -1516,11 +1527,12 @@ window.addEventListener('fbReady', () => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      ['homePanel', 'freePoolPanel', 'freeMockPanel', 'freePdfPanel', 'freeResPanel', 'bankPanel', 'paymentsPanel', 'resourcesPanel', 'bulkPanel', 'fgamesPanel', 'testsPanel', 'gtPanel', 'seriesPanel', 'cardsPanel', 'imgTestPanel', 'dropsPanel', 'samplePanel', 'gamesPanel', 'dailyPanel', 'statsPanel', 'mnPanel', 'lbPanel', 'newsPanel', 'counsellingPanel', 'tipsPanel', 'reportsPanel', 'resultsPanel', 'backupPanel', 'launchPanel', 'membersPanel', 'listPanel'].forEach(id => {
+      ['homePanel', 'freePoolPanel', 'igPanel', 'freeMockPanel', 'freePdfPanel', 'freeResPanel', 'bankPanel', 'paymentsPanel', 'resourcesPanel', 'bulkPanel', 'fgamesPanel', 'testsPanel', 'gtPanel', 'seriesPanel', 'cardsPanel', 'imgTestPanel', 'dropsPanel', 'samplePanel', 'gamesPanel', 'dailyPanel', 'statsPanel', 'mnPanel', 'lbPanel', 'newsPanel', 'counsellingPanel', 'tipsPanel', 'reportsPanel', 'resultsPanel', 'backupPanel', 'launchPanel', 'membersPanel', 'listPanel'].forEach(id => {
         document.getElementById(id).style.display = (id === btn.dataset.panel) ? 'block' : 'none';
       });
       if (btn.dataset.panel === 'homePanel') loadHome();
       if (btn.dataset.panel === 'freePoolPanel') freePoolLoad();
+      if (btn.dataset.panel === 'igPanel') igLoadStatus();
       if (btn.dataset.panel === 'freeMockPanel') freeMockLoad();
       if (btn.dataset.panel === 'freePdfPanel') { freePdfLoad(); pytfLoad(); }
       if (btn.dataset.panel === 'freeResPanel') freeResLoad();
@@ -1582,7 +1594,7 @@ function freeParseRows(sheets) {
   if (rows.length < 2) { out.errs.push('The file is empty.'); return out; }
   const head = rows[0].map(h => fcell(h).toLowerCase());
   const col = (...names) => { for (const n of names) { const i = head.indexOf(n); if (i > -1) return i; } return -1; };
-  const c = { s: col('subject'), q: col('question'), a: col('a'), b: col('b'), c: col('c'), d: col('d'), ans: col('answer'), e: col('explanation'), t: col('tag'), tn: col('trap note', 'trapnote') };
+  const c = { s: col('subject'), q: col('question'), a: col('a'), b: col('b'), c: col('c'), d: col('d'), ans: col('answer'), e: col('explanation'), t: col('tag'), tn: col('trap note', 'trapnote'), cb: col('combo') };
   if (c.q < 0 || c.a < 0 || c.b < 0 || c.c < 0 || c.d < 0 || c.ans < 0) { out.errs.push('Header row must have Question, A, B, C, D and Answer columns.'); return out; }
   const seen = {};
   for (let r = 1; r < rows.length; r++) {
@@ -1599,6 +1611,7 @@ function freeParseRows(sheets) {
     const tag = c.t > -1 ? fcell(row[c.t]) : '';
     const tn = c.tn > -1 ? fcell(row[c.tn]) : '';
     const item = { n: out.qs.length + 1, s: c.s > -1 ? (fcell(row[c.s]) || 'General') : 'General', q, o, a: ai, e: c.e > -1 ? fcell(row[c.e]) : '', t: (/trap/i.test(tag) || tn) ? 1 : 0 };
+    if (c.cb > -1) item.c = fcell(row[c.cb]);
     if (tn) item.tn = tn;
     out.qs.push(item);
   }
@@ -1764,7 +1777,7 @@ function freeResList() {
     const d = mk_('div', 'bk-q');
     d.appendChild(mk_('div', null, r.email));
     const pc = r.total ? Math.round(r.score / r.total * 100) : 0;
-    d.appendChild(mk_('small', null, (r.kind === 'mock' ? 'Mock' : 'Practice') + ' · ' + r.title + ' · ' + r.score + '/' + r.total + ' (' + pc + '%) · wrong ' + r.wrong + ' · skipped ' + r.skipped + (r.kind === 'practice' ? ' · trap ' + r.trap + '/3' : '') + ' · ' + Math.round((r.secs || 0) / 60) + ' min · ' + new Date(r.at + 19800000).toISOString().slice(0, 16).replace('T', ' ')));
+    d.appendChild(mk_('small', null, (r.kind === 'mock' ? 'Mock' : r.kind === 'integrated' ? 'Integrated' : 'Practice') + ' · ' + r.title + ' · ' + r.score + '/' + r.total + ' (' + pc + '%) · wrong ' + r.wrong + ' · skipped ' + r.skipped + (r.kind === 'practice' ? ' · trap ' + r.trap + '/3' : '') + ' · ' + Math.round((r.secs || 0) / 60) + ' min · ' + new Date(r.at + 19800000).toISOString().slice(0, 16).replace('T', ' ')));
     ls.appendChild(d);
   });
   if (rows.length > 200) ls.appendChild(mk_('p', 'hint', 'Showing 200 of ' + rows.length + '. Use search or download the CSV.'));
@@ -1779,6 +1792,74 @@ window.addEventListener('load', () => {
     const csv = ['email,type,test,score,total,percent,wrong,skipped,trap,minutes,date'].concat(rows.map(r => [r.email, r.kind, r.title, r.score, r.total, r.total ? Math.round(r.score / r.total * 100) : 0, r.wrong, r.skipped, r.trap, Math.round((r.secs || 0) / 60), new Date(r.at + 19800000).toISOString().slice(0, 16)].map(esc).join(','))).join('\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'free-results.csv'; document.body.appendChild(a); a.click(); a.remove();
   };
+});
+
+// ---- Integrated questions: practice/ig_all (premium, every question) + freepool/ig_free (first 10 of each day)
+const IGA = { qs: [], errs: [] };
+const igIstDay = () => Math.floor((Date.now() + 19800000) / 86400000);
+async function igGetLive() {
+  const { db, doc, getDoc } = window.__fb;
+  const s = await getDoc(doc(db, 'practice', 'ig_all'));
+  return s.exists() && Array.isArray(s.data().qs) ? s.data() : null;
+}
+async function igLoadStatus() {
+  const st = document.getElementById('ig_status'); if (!st) return;
+  try {
+    const d = await igGetLive();
+    if (!d) { st.textContent = 'No integrated set is live yet.'; return; }
+    const nb = d.blocks || Math.floor(d.qs.length / 20), idx = (((igIstDay() - d.start) % nb) + nb) % nb;
+    st.textContent = 'Live: ' + d.qs.length + ' questions = ' + nb + ' days. Today shows day ' + (idx + 1) + '. After day ' + nb + ' it starts again from day 1, so add more days before then.';
+  } catch (e) { st.textContent = 'Could not load: ' + e.message; }
+}
+async function igReadFile() {
+  const prev = document.getElementById('ig_prev'), file = document.getElementById('ig_file').files[0];
+  if (!file) { showToast('Choose a file first.', true); return; }
+  try {
+    const res = freeParseRows(await readSheetFile(file));
+    res.qs.forEach(x => { if (!x.c) res.errs.push('"' + x.q.slice(0, 40) + '": Combo is empty.'); });
+    if (res.qs.length % 20) res.errs.push('There are ' + res.qs.length + ' questions. The number must be a multiple of 20 (one day = 20).');
+    Object.assign(IGA, res);
+    prev.innerHTML = '';
+    prev.appendChild(mk('p', null, res.qs.length + ' questions = ' + (res.qs.length / 20) + ' days' + (res.errs.length ? ', ' + res.errs.length + ' problems.' : '. Ready.')));
+    if (res.errs.length) { const ul = document.createElement('ul'); res.errs.slice(0, 10).forEach(e => ul.appendChild(mk('li', null, e))); prev.appendChild(ul); }
+    const ok = res.qs.length > 0 && !res.errs.length;
+    document.getElementById('ig_add').disabled = !ok; document.getElementById('ig_replace').disabled = !ok;
+  } catch (e) { showToast('Could not read the file: ' + e.message, true); }
+}
+async function igSave(mode) {
+  const fresh = IGA.qs; if (!fresh.length || fresh.length % 20) { showToast('The file must have a multiple of 20 questions.', true); return; }
+  const add = mode === 'add';
+  if (!confirm((add ? 'Add ' : 'Replace the whole live set with ') + fresh.length + ' questions (' + fresh.length / 20 + ' days)?')) return;
+  const btns = ['ig_add', 'ig_replace'].map(i => document.getElementById(i)); btns.forEach(b => b.disabled = true);
+  try {
+    const { db, doc, setDoc, serverTimestamp } = window.__fb;
+    const live = add ? await igGetLive() : null;
+    const old = live ? live.qs : [];
+    const have = new Set(old.map(x => String(x.q).toLowerCase()));
+    const fq = fresh.filter(x => !have.has(x.q.toLowerCase()));
+    if (fq.length !== fresh.length) { showToast((fresh.length - fq.length) + ' questions are already live. Remove them from the file and try again.', true); btns.forEach(b => b.disabled = false); return; }
+    const b0 = live ? (live.blocks || Math.floor(old.length / 20)) : 0;
+    const added = fresh.map((x, k) => ({ id: 'q' + String(old.length + k + 1).padStart(4, '0'), b: b0 + Math.floor(k / 20), n: (k % 20) + 1, s: x.s, c: x.c, q: x.q, o: x.o, a: x.a, e: x.e }));
+    const all = old.concat(added), blocks = b0 + fresh.length / 20, start = live && live.start ? live.start : igIstDay();
+    if (JSON.stringify(all).length > 900000) throw new Error('Too many questions for one document (about 1200 is the limit).');
+    await setDoc(doc(db, 'practice', 'ig_all'), { qs: all, blocks, start, total: all.length, updatedAt: serverTimestamp() });
+    await setDoc(doc(db, 'freepool', 'ig_free'), { qs: all.filter(x => x.n <= 10), blocks, start, updatedAt: serverTimestamp() });
+    showToast('✔ Integrated set saved: ' + blocks + ' days.');
+    document.getElementById('ig_prev').innerHTML = '';
+    igLoadStatus();
+  } catch (e) { showToast('Failed: ' + e.message, true); btns.forEach(b => b.disabled = false); }
+}
+async function igRemove() {
+  if (!confirm('Remove the integrated set for premium and free users?')) return;
+  try {
+    const { db, doc, deleteDoc } = window.__fb;
+    await deleteDoc(doc(db, 'practice', 'ig_all')); await deleteDoc(doc(db, 'freepool', 'ig_free'));
+    showToast('Integrated set removed.'); igLoadStatus();
+  } catch (e) { showToast('Failed: ' + e.message, true); }
+}
+window.addEventListener('load', () => {
+  const q = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+  q('ig_read', igReadFile); q('ig_add', () => igSave('add')); q('ig_replace', () => igSave('replace')); q('ig_remove', igRemove);
 });
 
 const PYT_SUBJ = ['Anatomy', 'Physiology', 'Biochemistry', 'Pathology', 'Pharmacology', 'Microbiology', 'Forensic Medicine', 'Community Medicine', 'Medicine', 'Surgery', 'OBG', 'Paediatrics', 'Orthopaedics', 'ENT', 'Ophthalmology', 'Dermatology', 'Psychiatry', 'Anaesthesia', 'Radiology'];
@@ -4328,7 +4409,9 @@ async function loadReports() {
   const el = document.getElementById('repList');
   try {
     const snap = await getDocs(collection(db, 'reports'));
+    let fsnap = null; try { fsnap = await getDocs(collection(db, 'freereports')); } catch (e) { /* the freereports rule is not published yet */ }
     const rows = [];
+    if (fsnap) fsnap.forEach(d => { const x = d.data(); x.id = d.id; x._col = 'freereports'; x.t = x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0; rows.push(x); });
     snap.forEach(d => { const x = d.data(); x.id = d.id; x.t = x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0; rows.push(x); });
     rows.sort((a, b) => b.t - a.t);
     REP.rows = rows; REP.loaded = true;
@@ -4366,8 +4449,10 @@ function renderReports() {
     const msg = mk('div', 'rep-msg', r.message || ''); card.appendChild(msg);
     const btns = mk('div', 'q-btns');
     const target = r.kind === 'resource' ? RLIST.rows.find(x => x.id === r.resourceId) : RLIST.rows.find(x => x.testId === r.testId);
-    const edit = mk('button', null, r.kind === 'resource' ? 'Edit this file' : 'Edit this test');
+    const isIg = /^ig_/.test(r.testId || '');
+    const edit = mk('button', null, isIg ? 'Open Integrated panel' : r.kind === 'resource' ? 'Edit this file' : 'Edit this test');
     edit.addEventListener('click', async () => {
+      if (isIg) { const b = document.querySelector('.tab-btn[data-panel="igPanel"]'); if (b) b.click(); showToast('Fix the question in your Excel file, then use Replace whole set.'); return; }
       if (!RLIST.rows.length) await loadResourcesList();
       const t = r.kind === 'resource' ? RLIST.rows.find(x => x.id === r.resourceId) : RLIST.rows.find(x => x.testId === r.testId);
       if (!t) { showToast('That item no longer exists.', true); return; }
@@ -4393,7 +4478,7 @@ function renderReports() {
 async function setReportStatus(r, status) {
   try {
     const { db, doc, updateDoc, serverTimestamp } = window.__fb;
-    await updateDoc(doc(db, 'reports', r.id), { status, reviewedAt: serverTimestamp() });
+    await updateDoc(doc(db, r._col || 'reports', r.id), { status, reviewedAt: serverTimestamp() });
     r.status = status; renderReports();
   } catch (e) { showToast('Could not update: ' + e.message, true); }
 }
@@ -6421,7 +6506,7 @@ async function rejectPayment(utr, p) {
   var GROUPS = [
     { t: '', items: [['homePanel', '🏠', 'Home'], ['paymentsPanel', '💳', 'Payments', 'pendingCount', 1]] },
     { t: 'ADD & PUBLISH', items: [['resourcesPanel', '➕', 'Add Resource'], ['dropsPanel', '🔥', 'Recent Drops'], ['bulkPanel', '📦', 'Bulk upload'], ['testsPanel', '📝', 'Add Test'], ['gtPanel', '🏁', 'Real Test (GT)'], ['seriesPanel', '📚', 'Series'], ['cardsPanel', '🃏', 'Card Test'], ['imgTestPanel', '🖼️', 'Image Tests'], ['bankPanel', '❓', 'Question Bank'], ['gamesPanel', '🎮', 'Member Games'], ['mnPanel', '🧠', 'Mnemonics', 'mnCount'], ['newsPanel', '📰', 'News'], ['counsellingPanel', '🎓', 'Counselling']] },
-    { t: 'FREE SECTION', items: [['freePoolPanel', '✍️', 'Free pool (daily 20)'], ['freeMockPanel', '📋', 'Free mock'], ['freePdfPanel', '📄', 'Free PDF'], ['fgamesPanel', '🎲', 'Free games pool'], ['samplePanel', '🧩', 'Daily Match & home cards'], ['dailyPanel', '🩺', 'Daily Diagnosis'], ['tipsPanel', '💡', 'Study Tips']] },
+    { t: 'FREE SECTION', items: [['freePoolPanel', '✍️', 'Free pool (daily 20)'], ['igPanel', '🧬', 'Integrated questions'], ['freeMockPanel', '📋', 'Free mock'], ['freePdfPanel', '📄', 'Free PDF'], ['fgamesPanel', '🎲', 'Free games pool'], ['samplePanel', '🧩', 'Daily Match & home cards'], ['dailyPanel', '🩺', 'Daily Diagnosis'], ['tipsPanel', '💡', 'Study Tips']] },
     { t: 'PEOPLE', items: [['membersPanel', '👥', 'Members'], ['freeResPanel', '🙋', 'Free users & results'], ['resultsPanel', '📊', 'Results'], ['lbPanel', '🏆', 'Top 10'], ['reportsPanel', '🚩', 'Reports', 'repCount']] },
     { t: 'LIBRARY & SYSTEM', items: [['listPanel', '🗂️', 'All Resources'], ['statsPanel', '📈', 'Stats'], ['backupPanel', '💾', 'Backup'], ['launchPanel', '✅', 'Launch check']] }
   ];
