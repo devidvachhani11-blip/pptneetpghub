@@ -22,9 +22,11 @@
 <meta property="og:url" content="https://pptneetpghub.com/"><meta name="twitter:card" content="summary"><meta property="og:image" content="https://pptneetpghub.com/icon-512.png"><meta name="twitter:image" content="https://pptneetpghub.com/icon-512.png">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Organization", "name": "PPTNEETPGHUB", "url": "https://pptneetpghub.com/", "sameAs": ["https://www.instagram.com/neetpg2026hub/"]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How do I pay?", "acceptedAnswer": {"@type": "Answer", "text": "Scan the QR code or pay to the UPI ID from any UPI app (GPay, PhonePe, Paytm and others). Then enter your 12-digit UTR in the steps above."}}, {"@type": "Question", "name": "Where do I find my UTR?", "acceptedAnswer": {"@type": "Answer", "text": "Open the payment in your UPI app and look for the UTR or UPI transaction ID. It is a 12-digit number."}}, {"@type": "Question", "name": "When does my access start?", "acceptedAnswer": {"@type": "Answer", "text": "We check every payment by hand against our UPI account, so it can take a little while at busy times. Once approved, sign in with the same Google account and your library opens."}}, {"@type": "Question", "name": "How do I get the Telegram channels?", "acceptedAnswer": {"@type": "Answer", "text": "Telegram Premium is optional and included: the Premium channel, the INICET Bonus channel and the discussion group. Once you are a member, get your invite links from your dashboard."}}, {"@type": "Question", "name": "I entered the wrong UTR. What now?", "acceptedAnswer": {"@type": "Answer", "text": "If we can't match it, you will see a message here and can submit again. You can also email us at neetpghub111@gmail.com."}}, {"@type": "Question", "name": "Which email gets access?", "acceptedAnswer": {"@type": "Answer", "text": "The Google account you sign in with. Use the one you will study with."}}, {"@type": "Question", "name": "Can I download the PDFs?", "acceptedAnswer": {"@type": "Answer", "text": "Notes and tests are view-only. Flash cards are downloadable."}}]}</script>
+<link rel="preload" as="image" href="/hero-art.webp" fetchpriority="high">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,500;0,600;0,700;0,800&family=Lora:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,500;0,600;0,700;0,800&family=Lora:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,400;0,500;0,600;0,700;0,800&family=Lora:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet"></noscript>
+<script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" id="pdfjsTag"></script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
   import {
@@ -2257,7 +2259,8 @@
 </style>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "362cf34ae1ca4d419ca60743b0ca099f"}'></script>
 </head>
-<body class="booting">
+<body>
+<script>try{if(localStorage.getItem("pptSeen")==="1")document.body.classList.add("booting")}catch(e){}</script>
 
 <div class="splash">PPTNEETPGHUB</div>
 
@@ -4028,6 +4031,7 @@ onFbReady(() => {
   loadRecentDrops();
 
   onAuthStateChanged(auth, async (user) => {
+    try { if (user) localStorage.setItem('pptSeen', '1'); else localStorage.removeItem('pptSeen'); } catch (e) {}
     currentUser = user;
     authResolved = true;
     isPaidMember = false;
@@ -7659,10 +7663,11 @@ document.getElementById("libSearch").addEventListener("input", (e) => {
 });
 
 // ---------- PDF viewer (real files via PDF.js) ----------
-if (window.pdfjsLib) {
-  window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+function pdfjsSetup() {
+  if (window.pdfjsLib) window.pdfjsLib.GlobalWorkerOptions.workerSrc =
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
+if (window.pdfjsLib) pdfjsSetup(); else { const pt = document.getElementById("pdfjsTag"); if (pt) pt.addEventListener("load", pdfjsSetup); }
 
 let currentPdfDoc = null;
 let currentPdfPage = 1;
