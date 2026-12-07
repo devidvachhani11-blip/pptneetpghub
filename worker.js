@@ -1294,6 +1294,38 @@ const CALCS = [
     faq: [['What Bishop score is favourable?', 'A score of 8 or more means a favourable cervix, and induction is likely to succeed.'],
       ['What do you do if the Bishop score is low?', 'Ripen the cervix first with a prostaglandin or a Foley catheter before oxytocin.']] }
 ];
+
+// ---------- Calculator pages: scoring table, "what the score means" table and extra questions (SEO content) ----------
+const CALC_RES = {
+  'curb-65-calculator': { h: 'What the CURB-65 score means', rows: [['0 to 1', 'Low risk', 'Usually outpatient treatment'], ['2', 'Moderate risk', 'Short inpatient stay or closely supervised treatment'], ['3 to 5', 'Severe pneumonia', 'Consider ICU care']] },
+  'wells-score-pulmonary-embolism-calculator': { h: 'What the Wells score means', rows: [['4 or less', 'PE unlikely (two-tier)', 'D-dimer is the usual next step'], ['Above 4', 'PE likely (two-tier)', 'CT pulmonary angiography (CTPA)'], ['Below 2', 'Low probability (three-tier)', ''], ['2 to 6', 'Moderate probability (three-tier)', ''], ['Above 6', 'High probability (three-tier)', '']] },
+  'glasgow-coma-scale-calculator': { h: 'What the GCS total means', rows: [['13 to 15', 'Mild', ''], ['9 to 12', 'Moderate', ''], ['3 to 8', 'Severe (coma)', 'Think about securing the airway']] },
+  'apgar-score-calculator': { h: 'What the Apgar score means', rows: [['7 to 10', 'Reassuring', 'Usually normal adaptation to life outside the womb'], ['4 to 6', 'Moderately low', 'The baby may need help with breathing or stimulation'], ['0 to 3', 'Very low', 'Needs immediate resuscitation']] },
+  'child-pugh-score-calculator': { h: 'What the Child-Pugh class means', rows: [['5 to 6', 'Class A', 'Well compensated'], ['7 to 9', 'Class B', 'Significant functional compromise'], ['10 to 15', 'Class C', 'Decompensated, poor outcome, high surgical risk']] },
+  'alvarado-score-calculator': { h: 'What the Alvarado score means', rows: [['1 to 4', 'Appendicitis unlikely', ''], ['5 to 6', 'Appendicitis possible', 'Imaging such as ultrasound or CT helps'], ['7 to 8', 'Appendicitis probable', 'Surgical review'], ['9 to 10', 'Appendicitis very probable', 'Surgical review']] },
+  'bishop-score-calculator': { h: 'What the Bishop score means', rows: [['8 or more', 'Favourable cervix', 'Induction is likely to succeed'], ['6 to 7', 'Intermediate', ''], ['5 or less', 'Unfavourable cervix', 'Ripen first with a prostaglandin or a Foley catheter']] }
+};
+const CALC_FAQ2 = {
+  'curb-65-calculator': [['Is CURB-65 used for hospital-acquired pneumonia?', 'No. It is meant for community-acquired pneumonia.'], ['What urea level counts in CURB-65?', 'Urea above 7 mmol/L (BUN above 19 mg/dL).'], ['What is CRB-65?', 'A version of the score without urea, so it can be used where blood tests are not available.']],
+  'wells-score-pulmonary-embolism-calculator': [['What is the investigation of choice for pulmonary embolism?', 'CT pulmonary angiography (CTPA).'], ['What is the next test if PE is unlikely on the Wells score?', 'A D-dimer is the usual next step.'], ['What is the most common ECG finding in PE?', 'Sinus tachycardia. The classic S1Q3T3 pattern is insensitive.']],
+  'glasgow-coma-scale-calculator': [['What is the highest GCS score?', '15, which is E4 V5 M6.'], ['Which part of the GCS predicts outcome best?', 'The best motor response.'], ['How should the GCS be written?', 'As its parts as well as the total, for example E3 V4 M5 = 12.']],
+  'apgar-score-calculator': [['What Apgar score is normal?', 'A score of 7 to 10 is reassuring.'], ['Should resuscitation wait for the Apgar score?', 'No. Start resuscitation when needed, without waiting for the 1-minute score.'], ['Which Apgar signs guide resuscitation first?', 'Heart rate and respiration.']],
+  'child-pugh-score-calculator': [['Which five items does the Child-Pugh score use?', 'Bilirubin, albumin, INR (or prothrombin time), ascites and hepatic encephalopathy.'], ['What is the range of the Child-Pugh score?', '5 to 15 points.'], ['Is Child-Pugh class C high risk for elective surgery?', 'Yes. Class C is a high-risk patient.']],
+  'alvarado-score-calculator': [['Which Alvarado items count 2 points?', 'Tenderness in the right iliac fossa and leucocytosis.'], ['Which Alvarado score suggests surgical review?', 'A score of 7 or more suggests a high probability of appendicitis.'], ['Which imaging is first line for suspected appendicitis in children, young women and pregnancy?', 'Ultrasound.']],
+  'bishop-score-calculator': [['What is the range of the Bishop score?', '0 to 13.'], ['What does a Bishop score of 6 to 7 mean?', 'It is intermediate, between an unfavourable and a favourable cervix.'], ['What is the modified Bishop score?', 'A version that uses only dilatation, cervical length, station and consistency.']]
+};
+const CALC_CSS2 = '.ctbl{width:100%;border-collapse:collapse;margin:10px 0 18px;font-size:14px;background:#fff;border:1px solid #E3DCC8;border-radius:12px;overflow:hidden}.ctbl th{background:#0A1830;color:#fff;text-align:left;padding:9px 12px;font-size:13px}.ctbl td{padding:9px 12px;border-top:1px solid #EFE8D6;vertical-align:top}.ctbl td:first-child{white-space:nowrap;font-weight:700;color:#0B6F66}';
+function calcScoreTable(c) {
+  const rows = c.type === 'check'
+    ? c.fields.map(f => '<tr><td>' + h(f.l) + '</td><td>' + h(f.s) + '</td><td>' + (f.v > 0 ? '+' + f.v : '0') + '</td></tr>').join('')
+    : c.groups.map(g => g.o.map((o, i) => '<tr><td>' + (i === 0 ? h(g.l) : '') + '</td><td>' + h(o[0]) + '</td><td>' + o[1] + '</td></tr>').join('')).join('');
+  return '<h2>How the ' + h(c.name) + ' is calculated</h2><table class="ctbl"><tr><th>' + (c.type === 'check' ? 'Item' : 'Parameter') + '</th><th>' + (c.type === 'check' ? 'Detail' : 'Finding') + '</th><th>Points</th></tr>' + rows + '</table>';
+}
+function calcResTable(c) {
+  const r = CALC_RES[c.slug]; if (!r) return '';
+  return '<h2>' + h(r.h) + '</h2><table class="ctbl"><tr><th>Score</th><th>Meaning</th><th>Usual next step</th></tr>' +
+    r.rows.map(x => '<tr><td>' + h(x[0]) + '</td><td>' + h(x[1]) + '</td><td>' + h(x[2] || '-') + '</td></tr>').join('') + '</table>';
+}
 const CALC_CSS = '.calc{margin:18px 0}.copt{display:flex;align-items:center;gap:12px;background:#fff;border:1.5px solid #E3DCC8;border-radius:14px;padding:13px 14px;margin-bottom:9px;cursor:pointer;-webkit-tap-highlight-color:transparent}.copt.on{border-color:#0F8F83;background:#EAF7F4}.copt input{width:20px;height:20px;accent-color:#0F8F83;flex:none;margin:0}.copt span{flex:1;min-width:0}.copt b{display:block;font-size:15px;color:#0A1830}.copt em{display:block;font-style:normal;font-size:12.5px;color:#6E7A8A;margin-top:1px}.copt i{font-style:normal;font-weight:700;font-size:13px;color:#0B6F66;background:#DDF3EF;border-radius:10px;padding:2px 9px;flex:none}fieldset.cgrp{border:0;margin:0 0 16px;padding:0;min-width:0}fieldset.cgrp legend{font-weight:700;color:#0A1830;font-size:15px;margin-bottom:8px;padding:0}.cres{position:sticky;bottom:10px;background:#0A1830;color:#fff;border-radius:18px;padding:16px 18px;margin:16px 0;box-shadow:0 10px 28px rgba(10,24,48,.3)}.cres .sc{font-size:38px;font-weight:800;line-height:1;color:#EACF85}.cres .sc small{font-size:15px;color:#A9B6CE;font-weight:600;margin-left:6px}.cres .lv{font-weight:700;font-size:16px;margin-top:6px}.cres p{margin:4px 0 0;font-size:14px;color:#C5CFE2}.cres .rs{margin-top:10px;background:transparent;border:1.5px solid rgba(255,255,255,.35);color:#fff;border-radius:20px;padding:6px 14px;font:inherit;font-size:13px;cursor:pointer}.pearlbox{background:#FFF8E8;border:1px solid #EADFC0;border-left:4px solid #C9A24B;border-radius:12px;padding:12px 14px;margin:18px 0;font-size:15px}.disc{font-size:12.5px;color:#6E7A8A;margin:14px 0}.cgrid{display:grid;gap:10px}';
 const CALC_JS = `(function(){var root=document.getElementById('calc');if(!root)return;var kind=root.getAttribute('data-calc');var out=document.getElementById('cres');
 function f(n){return (Math.round(n*10)/10).toString();}
@@ -1345,20 +1377,23 @@ async function calcPage(env, url, slug) {
   if (!c) return calcNotFound(site);
   const path = '/calculators/' + c.slug;
   const others = CALCS.filter(x => x.slug !== c.slug);
-  const body = '<style>' + CALC_CSS + '</style><div class="crumbs"><a href="/">Home</a> › <a href="/calculators">Calculators</a> › ' + h(c.name) + '</div>' +
+  const faqAll = c.faq.concat(CALC_FAQ2[c.slug] || []);
+  const body = '<style>' + CALC_CSS + CALC_CSS2 + '</style><div class="crumbs"><a href="/">Home</a> › <a href="/calculators">Calculators</a> › ' + h(c.name) + '</div>' +
     '<span class="pill t">Calculator</span><h1>' + h(c.title) + '</h1><p class="lead">' + h(c.lead) + '</p>' +
     '<div class="calc" id="calc" data-calc="' + CALC_KIND[c.slug] + '">' + calcFormHtml(c) + '</div>' +
     '<div class="cres" id="cres" aria-live="polite"></div>' +
     '<p class="disc">' + h(CALC_DISCLAIMER) + '</p>' +
     '<div class="body"><h2>About the ' + h(c.name) + '</h2>' + c.what.map(t => '<p>' + h(t) + '</p>').join('') + '</div>' +
     '<div class="pearlbox"><b>NEET PG pearl:</b> ' + h(c.pearl) + '</div>' +
-    '<div class="body"><h2>Common questions</h2>' + c.faq.map(q => '<p><b>' + h(q[0]) + '</b><br>' + h(q[1]) + '</p>').join('') + '</div>' +
+    '<div class="body">' + calcScoreTable(c) + calcResTable(c) + '</div>' +
+    '<div class="body"><h2>Common questions</h2>' + faqAll.map(q => '<p><b>' + h(q[0]) + '</b><br>' + h(q[1]) + '</p>').join('') + '</div>' +
+    '<p class="disc">Revising for the exam? See <a href="/study-tips">NEET PG study tips</a> and <a href="/ward-revision">5-minute ward revision</a>.</p>' +
     calcCta() + '<h2>More calculators</h2>' + others.map(o => '<a class="item" href="/calculators/' + o.slug + '"><b>' + h(o.title) + '</b><span class="s">' + h(o.short) + '</span></a>').join('') +
     '<script>' + CALC_JS + '</script>';
   return htmlResponse(shell(site, { title: c.title + ' | PPTNEETPGHUB', desc: c.desc, path, body,
     ld: [crumbLd(site, [['Home', '/'], ['Calculators', '/calculators'], [c.name, path]]),
       { '@context': 'https://schema.org', '@type': 'MedicalWebPage', name: c.title, url: site + path, description: c.desc, audience: { '@type': 'EducationalAudience', educationalRole: 'student' }, about: { '@type': 'MedicalEntity', name: c.name }, mainEntity: { '@type': 'WebApplication', name: c.title, applicationCategory: 'EducationalApplication', operatingSystem: 'Any (web browser)', url: site + path, isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'INR' } } },
-      { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: c.faq.map(q => ({ '@type': 'Question', name: q[0], acceptedAnswer: { '@type': 'Answer', text: q[1] } })) }] }));
+      { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqAll.map(q => ({ '@type': 'Question', name: q[0], acceptedAnswer: { '@type': 'Answer', text: q[1] } })) }] }));
 }
 
 // ---------- Free tool: NEET PG Pace Trainer (public, no login, runs in the browser) ----------
