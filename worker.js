@@ -456,10 +456,12 @@ function sortNews(list) {
 const allPublished = (env) => fsNews(env, [fsEq('published', true)]).then(sortNews);
 
 // Fresh for two minutes, and an older copy is kept as a fallback if Firestore is down
+// Bump CACHE_V after changing page layout so the edge cache drops older copies at once
+const CACHE_V = '20261207b';
 async function cachedPage(request, ttl, produce) {
   if (request.__preview) return await produce();
   const cache = caches.default;
-  const key = new Request(new URL(request.url).href, { method: 'GET' });
+  const key = new Request(new URL(request.url).href + (request.url.includes('?') ? '&' : '?') + 'cv=' + CACHE_V, { method: 'GET' });
   const hit = await cache.match(key);
   const shortLived = (r, secs) => { const o = new Response(r.body, r); o.headers.set('Cache-Control', 'public, max-age=' + secs); return o; };
   if (hit && (Date.now() - Number(hit.headers.get('x-cached-at') || 0)) / 1000 < ttl) return shortLived(hit, ttl);
@@ -1807,7 +1809,7 @@ async function handlePublic(request, env, url) {
       if (p === '/inicet-2027') return await cachedPage(request, 3600, () => hubPage(env, url, 'inicet-2027'));
       if (p === '/calculators/' + PACE_SLUG) return await cachedPage(request, 3600, () => pacePage(env, url));
       const km = /^\/calculators\/([a-z0-9-]{3,80})$/.exec(p);
-      if (km) return await cachedPage(request, 3600, () => calcPage(env, url, km[1]));
+      if (km) return await cachedPage(request, 600, () => calcPage(env, url, km[1]));
       if (p.startsWith('/calculators/')) return calcNotFound(site);
       if (p === '/rankers' || p === '/ward-revision') return await cachedPage(request, FRESH_SECONDS, () => catListPage(env, url, p));
       if (p === '/sign') return await cachedPage(request, 3600, () => signIndexPage(env, url));
