@@ -2421,6 +2421,24 @@ async function readCardDocs() {
   (await getDocs(collection(db, 'resources'))).forEach(d => { const x = d.data(); if (isCardRow(x)) { x.id = d.id; rows.push(x); } });
   return rows;
 }
+
+// ---- Keep cards in number order (card 1, 2, 3 ... 30) whatever order the batches were uploaded in ----
+function cardNoOf(x) { const m = String(x.title || '').match(/(\d+)(?!.*\d)/); return m ? parseInt(m[1], 10) : null; }
+async function fixSeriesOrder(name, tab) {
+  tab = tab || 'Series';
+  const { db, writeBatch, doc: dref } = window.__fb;
+  const rows = (await readCardDocs()).filter(x => (x.tab === 'Card Test' ? 'Card Test' : 'Series') === tab && seriesNameOf(x).toLowerCase() === String(name).toLowerCase());
+  const sv = x => Number(x.seq) || (x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0);
+  rows.sort((p, q) => {
+    const a = cardNoOf(p), b = cardNoOf(q);
+    if (a != null && b != null && a !== b) return a - b;
+    if ((a == null) !== (b == null)) return a == null ? 1 : -1;
+    return sv(p) - sv(q);
+  });
+  const ch = rows.map((x, i) => ({ x, seq: i + 1 })).filter(o => Number(o.x.seq) !== o.seq);
+  for (let i = 0; i < ch.length; i += 400) { const wb = writeBatch(db); ch.slice(i, i + 400).forEach(o => wb.update(dref(db, 'resources', o.x.id), { seq: o.seq })); await wb.commit(); }
+  return ch.length;
+}
 function maxSeqOf(rows, tab, name) {
   let m = 0;
   rows.forEach(x => { if ((x.tab === 'Card Test' ? 'Card Test' : 'Series') === tab && seriesNameOf(x).toLowerCase() === name.toLowerCase()) { const s = Number(x.seq) || (x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0); if (s > m) m = s; } });
@@ -2488,7 +2506,9 @@ async function loadSeriesAdmin() {
       const r = mk('div', 'sr-item'), t = mk('div');
       t.appendChild(mk('b', null, g.name)); t.appendChild(mk('span', null, fcSubjectLabel(g.subj || fcSubjectGuess(g.name)) + ' \u00B7 ' + g.n + (g.n === 1 ? ' card' : ' cards')));
       const b = mk('button', null, 'Edit'); b.addEventListener('click', () => renameSeriesTo(g, 'Series'));
-      r.appendChild(t); r.appendChild(b); box.appendChild(r);
+      const fx = mk('button', null, 'Fix order'); fx.title = 'Put the cards in number order (1, 2, 3 ...)'; fx.style.marginLeft = '6px';
+      fx.addEventListener('click', async () => { fx.disabled = true; try { const n = await fixSeriesOrder(g.name, 'Series'); showToast(n ? '\u2714 Order fixed (' + n + ' cards moved).' : 'Order was already correct.'); loadSeriesAdmin(); } catch (e) { showToast('Failed: ' + e.message, true); } fx.disabled = false; });
+      r.appendChild(t); r.appendChild(b); r.appendChild(fx); box.appendChild(r);
     });
   } catch (e) { box.innerHTML = ''; box.appendChild(mk('p', 'hint', 'Could not load: ' + e.message)); }
 }
@@ -2569,6 +2589,7 @@ async function srUpload() {
     if (!failed.length) { SR.files = []; document.getElementById('sr_release').value = ''; }
     st.textContent = failed.length ? done + ' added, ' + failed.length + ' failed: ' + failed.slice(0, 3).join(', ') + '. Press Upload again to retry the failed ones.' : '';
     showToast(failed.length ? done + ' added, ' + failed.length + ' failed.' : '\u2714 ' + done + (done === 1 ? ' card' : ' cards') + ' added to "' + name + '".', failed.length > 0);
+    try { await fixSeriesOrder(name, 'Series'); } catch (e2) { console.warn('order', e2); }
     srSizes(); loadSeriesAdmin(); loadResourcesList();
   } catch (e) { showToast('Failed: ' + e.message, true); }
   finally { btn.disabled = false; }
