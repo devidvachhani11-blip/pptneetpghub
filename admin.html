@@ -2156,7 +2156,14 @@ function paintImgChips(store, el) {
   el.innerHTML = '';
   store.files.forEach((f, i) => {
     const c = mk('span', 'img-chip');
-    c.appendChild(mk('span', null, f.name + ' · ' + fmtSize(f.size)));
+    if (store === SR) {   // series upload: show the picture and let you move it, so card 1 is first
+      try { if (!f.__thumb) f.__thumb = URL.createObjectURL(f); const im = document.createElement('img'); im.src = f.__thumb; im.alt = ''; im.style.cssText = 'width:34px;height:60px;object-fit:cover;border-radius:5px;margin-right:6px;vertical-align:middle'; c.appendChild(im); } catch (e) {}
+      c.appendChild(mk('span', null, (i + 1) + '. ' + f.name + ' \u00B7 ' + fmtSize(f.size)));
+      const mv = (d) => { const j = i + d; if (j < 0 || j >= store.files.length) return; const t = store.files[i]; store.files[i] = store.files[j]; store.files[j] = t; paintImgChips(store, el); };
+      const up = mk('button', null, '\u2191'); up.setAttribute('aria-label', 'Move up'); up.addEventListener('click', () => mv(-1));
+      const dn = mk('button', null, '\u2193'); dn.setAttribute('aria-label', 'Move down'); dn.addEventListener('click', () => mv(1));
+      c.appendChild(up); c.appendChild(dn);
+    } else c.appendChild(mk('span', null, f.name + ' · ' + fmtSize(f.size)));
     const x = mk('button', null, '×'); x.setAttribute('aria-label', 'Remove ' + f.name);
     x.addEventListener('click', () => { store.files.splice(i, 1); paintImgChips(store, el); });
     c.appendChild(x); el.appendChild(c);
@@ -2424,6 +2431,16 @@ async function readCardDocs() {
 
 // ---- Keep cards in number order (card 1, 2, 3 ... 30) whatever order the batches were uploaded in ----
 function cardNoOf(x) { const m = String(x.title || '').match(/(\d+)(?!.*\d)/); return m ? parseInt(m[1], 10) : null; }
+
+async function rotateSeries(name, k) {
+  const { db, writeBatch, doc: dref } = window.__fb;
+  const rows = (await readCardDocs()).filter(x => x.tab !== 'Card Test' && seriesNameOf(x).toLowerCase() === String(name).toLowerCase());
+  const sv = x => Number(x.seq) || (x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0);
+  rows.sort((p, q) => (sv(p) - sv(q)) || natCompare(p.title, q.title));
+  const ord = rows.slice(rows.length - k).concat(rows.slice(0, rows.length - k));
+  for (let i = 0; i < ord.length; i += 400) { const wb = writeBatch(db); ord.slice(i, i + 400).forEach((x, j) => wb.update(dref(db, 'resources', x.id), { seq: i + j + 1 })); await wb.commit(); }
+  return ord.length;
+}
 async function fixSeriesOrder(name, tab) {
   tab = tab || 'Series';
   const { db, writeBatch, doc: dref } = window.__fb;
@@ -2483,7 +2500,8 @@ const SR = { files: [] };
 function srAddFiles(list) {
   const before = SR.files.length;
   pickImages(SR, list, document.getElementById('sr_chips'), document.getElementById('sr_hint'));
-  SR.files.sort((p, q) => natCompare(p.name, q.name));
+  const added = SR.files.splice(before).sort((p, q) => natCompare(p.name, q.name));
+  SR.files.push(...added);
   paintImgChips(SR, document.getElementById('sr_chips'));
   srSizes();
   return SR.files.length - before;
@@ -2506,8 +2524,14 @@ async function loadSeriesAdmin() {
       const r = mk('div', 'sr-item'), t = mk('div');
       t.appendChild(mk('b', null, g.name)); t.appendChild(mk('span', null, fcSubjectLabel(g.subj || fcSubjectGuess(g.name)) + ' \u00B7 ' + g.n + (g.n === 1 ? ' card' : ' cards')));
       const b = mk('button', null, 'Edit'); b.addEventListener('click', () => renameSeriesTo(g, 'Series'));
-      const fx = mk('button', null, 'Fix order'); fx.title = 'Put the cards in number order (1, 2, 3 ...)'; fx.style.marginLeft = '6px';
-      fx.addEventListener('click', async () => { fx.disabled = true; try { const n = await fixSeriesOrder(g.name, 'Series'); showToast(n ? '\u2714 Order fixed (' + n + ' cards moved).' : 'Order was already correct.'); loadSeriesAdmin(); } catch (e) { showToast('Failed: ' + e.message, true); } fx.disabled = false; });
+      const fx = mk('button', null, 'Move to front'); fx.title = 'Move the last N cards of this series to the front'; fx.style.marginLeft = '6px';
+      fx.addEventListener('click', async () => {
+        const a = prompt('This series has ' + g.n + ' cards.\nHow many cards from the END should move to the FRONT?\n(Example: cards show 11 to 30 then 1 to 10 -> type 10)', '10');
+        const k = parseInt(a, 10); if (!k || k < 1 || k >= g.n) return;
+        fx.disabled = true;
+        try { const n = await rotateSeries(g.name, k); showToast('\u2714 Done. ' + n + ' cards re-ordered.'); loadSeriesAdmin(); } catch (e) { showToast('Failed: ' + e.message, true); }
+        fx.disabled = false;
+      });
       r.appendChild(t); r.appendChild(b); r.appendChild(fx); box.appendChild(r);
     });
   } catch (e) { box.innerHTML = ''; box.appendChild(mk('p', 'hint', 'Could not load: ' + e.message)); }
@@ -2589,7 +2613,6 @@ async function srUpload() {
     if (!failed.length) { SR.files = []; document.getElementById('sr_release').value = ''; }
     st.textContent = failed.length ? done + ' added, ' + failed.length + ' failed: ' + failed.slice(0, 3).join(', ') + '. Press Upload again to retry the failed ones.' : '';
     showToast(failed.length ? done + ' added, ' + failed.length + ' failed.' : '\u2714 ' + done + (done === 1 ? ' card' : ' cards') + ' added to "' + name + '".', failed.length > 0);
-    try { await fixSeriesOrder(name, 'Series'); } catch (e2) { console.warn('order', e2); }
     srSizes(); loadSeriesAdmin(); loadResourcesList();
   } catch (e) { showToast('Failed: ' + e.message, true); }
   finally { btn.disabled = false; }
