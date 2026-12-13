@@ -1391,6 +1391,7 @@
         <label class="l-all"><input type="checkbox" id="l_all"> Select all shown</label>
         <span class="l-btns"><button class="ed-btn" id="l_edit" disabled>Edit selected</button><button class="del-btn" id="l_del" disabled>Delete selected</button></span>
       </div>
+      <div class="lv-admin" style="margin:8px 0;padding:10px 12px;border:1px dashed #D4AF55;border-radius:10px;background:#FFFBEF"><button class="ed-btn" id="lv_btn" type="button">Refresh live numbers</button> <span class="hint" id="lv_status" style="display:inline">Public home box: not refreshed yet in this visit.</span></div>
       <p class="hint" id="l_count"></p>
       <div id="resourcesList"><div class="empty">Loading…</div></div>
     </div>
@@ -4679,6 +4680,41 @@ async function runBulk(onlyFailed) {
 const RLIST = { rows: [], sel: new Set() };
 const RSUBJECTS = ['Medicine', 'Surgery', 'OBG', 'Pediatrics', 'Pharmacology', 'Pathology', 'PSM', 'Anatomy', 'Physiology', 'Biochemistry', 'Microbiology', 'Forensic Medicine', 'ENT', 'Ophthalmology', 'Radiology', 'Anaesthesia', 'Mixed'];
 
+
+// ---- Live box on the public home: count the real library and save it in sample/live (public read) ----
+async function refreshLiveStats(manual) {
+  const st = document.getElementById('lv_status'), btn = document.getElementById('lv_btn');
+  const say = t => { if (st) st.textContent = t; };
+  try {
+    if (btn) btn.disabled = true; say('Counting the library…');
+    const { db, doc, getDoc, getDocs, collection, setDoc, serverTimestamp } = window.__fb;
+    const now = Date.now();
+    const rs = []; (await getDocs(collection(db, 'resources'))).forEach(d => rs.push(d.data()));
+    const live = r => { const t = r.releaseAt && r.releaseAt.toMillis ? r.releaseAt.toMillis() : 0; return !t || t <= now; };
+    const ok = rs.filter(live);
+    const pdf = tab => ok.filter(r => r.tab === tab && r.fileUrl).length;
+    const pyt = pdf('PYTs'), pyq = pdf('PYQs'), hy = pdf('High Yield');
+    const cards = ok.filter(r => r.tab === 'Series' || r.tab === 'Card Test').length;
+    let mocks = 0, gts = 0;
+    (await getDocs(collection(db, 'tests'))).forEach(d => { if (d.data().gt) gts++; else mocks++; });
+    let puzzles = 0;
+    const cnt = async (col, id, f) => { try { const s = await getDoc(doc(db, col, id)); return s.exists() ? f(s.data()) : 0; } catch (e) { return 0; } };
+    puzzles += await cnt('sample', 'daily', d => Array.isArray(d.puzzles) ? d.puzzles.length : 0);
+    for (const g of ['g_blitz', 'g_cases', 'g_pearls', 'g_pairs']) puzzles += await cnt('practice', g, d => Number(d.count) || (Array.isArray(d.ps) ? d.ps.length : 0));
+    let total = 0, trap = 0;
+    const ix = await getDoc(doc(db, 'practice', 'index'));
+    if (ix.exists()) { const d = ix.data(); total = Number(d.total) || 0; (d.subjects || []).forEach(x => { trap += Number(x.traps) || 0; }); }
+    const integrated = await cnt('practice', 'ig_all', d => Number(d.total) || 0);
+    const pool = { total: total + integrated, trap: trap, integrated: integrated, normal: Math.max(0, total - trap) };
+    const out = { pdfs: { total: pyt + pyq + hy, pyt: pyt, pyq: pyq, hy: hy }, cards: cards, mocks: mocks, gts: gts, puzzles: puzzles, pool: pool, updatedAt: serverTimestamp() };
+    await setDoc(doc(db, 'sample', 'live'), out);
+    say('Saved on the public home: PDFs ' + out.pdfs.total + ' · Flashcards ' + cards + ' · Mocks ' + mocks + ' · GT ' + gts + ' · Puzzles ' + puzzles + ' · Pool ' + pool.total + '.');
+    if (manual) showToast('Live numbers refreshed');
+  } catch (e) { say('Could not refresh: ' + (e && e.message ? e.message : e)); if (manual) showToast('Live refresh failed', true); }
+  finally { if (btn) btn.disabled = false; }
+}
+let LIVE_AUTO = false;
+document.addEventListener('click', e => { if (e.target && e.target.id === 'lv_btn') refreshLiveStats(true); });
 async function loadResourcesList() {
   const { db, collection, getDocs } = window.__fb;
   const el = document.getElementById('resourcesList');
@@ -4703,6 +4739,7 @@ async function loadResourcesList() {
     });
     ss.value = keep;
     renderResourcesList();
+    if (!LIVE_AUTO) { LIVE_AUTO = true; refreshLiveStats(false); }
   } catch (e) {
     el.innerHTML = '<div class="empty">Could not load resources.</div>';
   }

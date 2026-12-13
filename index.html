@@ -2496,6 +2496,27 @@
   </div>
 </section>
 
+<section class="sample-sec" id="liveSec" style="display:none;" aria-label="Live library count">
+  <div class="container">
+    <div class="lv-box">
+      <div class="lv-bar"><span class="lv-live"><i class="lv-dot"></i>LIVE</span><small id="lvUpd">INSIDE PREMIUM TODAY</small></div>
+      <div class="lv-qq">
+        <div class="lv-q">&ldquo;Quality over quantity.&rdquo;</div>
+        <div class="lv-q2">&ldquo;Fresh resources, built to rank.&rdquo;</div>
+        <p>Updated every week. Real numbers from our library, not promises.</p>
+      </div>
+      <div class="lv-rows">
+        <div class="lv-r" data-k="pdfs"><div class="lv-l"><span class="lv-ic"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg></span><b>PDFs</b><span class="lv-n" data-n>0</span></div><div class="lv-b"><i></i></div><div class="lv-s"><span><u>PYT</u> <em data-s="pyt">0</em></span><span><u>PYQ</u> <em data-s="pyq">0</em></span><span><u>High-yield</u> <em data-s="hy">0</em></span></div></div>
+        <div class="lv-r" data-k="cards"><div class="lv-l"><span class="lv-ic"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg></span><b>Flashcards</b><span class="lv-n" data-n>0</span></div><div class="lv-b"><i></i></div></div>
+        <div class="lv-r" data-k="mocks"><div class="lv-l"><span class="lv-ic"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg></span><b>Mock tests</b><span class="lv-n" data-n>0</span></div><div class="lv-b"><i></i></div></div>
+        <div class="lv-r" data-k="gts"><div class="lv-l"><span class="lv-ic"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></span><b>Grand tests (GT)</b><span class="lv-n" data-n>0</span></div><div class="lv-b"><i></i></div></div>
+        <div class="lv-r" data-k="puzzles"><div class="lv-l"><span class="lv-ic"><svg viewBox="0 0 24 24"><path d="M9 4h3v2a2 2 0 104 0V4h3v5h-2a2 2 0 100 4h2v7h-5v-2a2 2 0 10-4 0v2H5v-5h2a2 2 0 100-4H5V4z"/></svg></span><b>Puzzle practice</b><span class="lv-n" data-n>0</span></div><div class="lv-b"><i></i></div></div>
+        <div class="lv-r" data-k="pool"><div class="lv-l"><span class="lv-ic"><svg viewBox="0 0 24 24"><path d="M12 3l4 4-4 4-4-4zM12 13l4 4-4 4-4-4zM3 12l3-3 3 3-3 3zM15 12l3-3 3 3-3 3z"/></svg></span><b>Practice pool</b><span class="lv-n" data-n>0</span></div><div class="lv-b"><i></i></div><div class="lv-s"><span><u>Trap</u> <em data-s="trap">0</em></span><span><u>Integrated</u> <em data-s="ig">0</em></span><span><u>Normal</u> <em data-s="normal">0</em></span></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="sample-sec" id="readySec">
   <div class="container">
     <div class="rq-box">
@@ -4026,6 +4047,7 @@ onFbReady(() => {
   const { auth, onAuthStateChanged } = window.__fb;
   loadPricing();
   loadSample();
+  loadLive();
   loadMatch();
   loadDaily();
   loadSampleCards();
@@ -8992,6 +9014,40 @@ function fhHomeSync() {
 }
 // ---------- Free sample on the public home page ----------
 const SMP = { data: null, daily: false };
+
+// ---------- Live library box (numbers come from sample/live, written by the admin panel from the real library) ----------
+async function loadLive() {
+  try {
+    const { db, doc, getDoc } = window.__fb;
+    const sn = await getDoc(doc(db, "sample", "live"));
+    const d = sn.exists() ? sn.data() : null;
+    if (!d || !d.pdfs || !d.pool) return;
+    const sec = document.getElementById("liveSec"); if (!sec) return;
+    const num = v => Math.max(0, Math.floor(Number(v) || 0));
+    const fmtN = v => num(v).toLocaleString("en-IN");
+    const val = { pdfs: num(d.pdfs.total), cards: num(d.cards), mocks: num(d.mocks), gts: num(d.gts), puzzles: num(d.puzzles), pool: num(d.pool.total) };
+    if (!(val.pdfs + val.cards + val.mocks + val.gts + val.puzzles + val.pool)) return;
+    const sub = { pyt: d.pdfs.pyt, pyq: d.pdfs.pyq, hy: d.pdfs.hy, trap: d.pool.trap, ig: d.pool.integrated, normal: d.pool.normal };
+    sec.querySelectorAll("[data-s]").forEach(e => { e.textContent = fmtN(sub[e.getAttribute("data-s")]); });
+    const max = Math.max.apply(null, Object.keys(val).map(k => val[k]));
+    const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const rows = Array.prototype.slice.call(sec.querySelectorAll(".lv-r"));
+    const fill = () => rows.forEach(r => {
+      const k = r.getAttribute("data-k"), n = r.querySelector("[data-n]"), bar = r.querySelector(".lv-b i");
+      const w = val[k] > 0 ? Math.max(8, Math.round(Math.sqrt(val[k] / max) * 100)) : 0;
+      if (bar) bar.style.width = w + "%";
+      if (reduce || val[k] < 2) { n.textContent = fmtN(val[k]); return; }
+      const t0 = performance.now(), dur = 900;
+      const tick = t => { const p = Math.min(1, (t - t0) / dur); n.textContent = fmtN(val[k] * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(tick); else n.textContent = fmtN(val[k]); };
+      requestAnimationFrame(tick);
+    });
+    rows.forEach(r => { r.querySelector("[data-n]").textContent = fmtN(val[r.getAttribute("data-k")]); });
+    const ms = d.updatedAt && d.updatedAt.toMillis ? d.updatedAt.toMillis() : 0;
+    if (ms) { const dt = new Date(ms + 19800000); const mn = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]; document.getElementById("lvUpd").textContent = "UPDATED " + dt.getUTCDate() + " " + mn[dt.getUTCMonth()].toUpperCase(); }
+    sec.style.display = "";
+    if ("IntersectionObserver" in window) { const io = new IntersectionObserver(es => { if (es[0].isIntersecting) { io.disconnect(); fill(); } }, { threshold: 0.2 }); io.observe(sec); } else fill();
+  } catch (e) {}
+}
 async function loadSample() {
   try {
     const { db, doc, getDoc } = window.__fb;
@@ -9736,6 +9792,35 @@ initLanding();
 #landingView .offer{order:8!important;margin:22px 0 0!important}
 #landingView .hero .container{padding-bottom:50px!important}
 #landingView .hero-end{display:none!important}
+
+/* ---------- LIVE library box (public home) ---------- */
+#liveSec{padding:6px 0 18px!important;background:transparent}
+#liveSec .lv-box{max-width:620px;margin:0 auto;background:#fff;border:1.5px solid #E3DCC8;border-radius:28px;overflow:hidden;box-shadow:0 18px 34px -22px rgba(10,24,48,.4)}
+#liveSec .lv-bar{background:#0A1830;color:#fff;padding:16px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+#liveSec .lv-live{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:12px;letter-spacing:2px;color:#2EE59D}
+#liveSec .lv-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#2EE59D;position:relative}
+#liveSec .lv-dot::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid rgba(46,229,157,.5);animation:lvPulse 1.8s ease-out infinite}
+@keyframes lvPulse{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.5);opacity:0}}
+#liveSec .lv-bar small{font-size:11px;color:#D4AF55;font-weight:700;letter-spacing:1.4px;text-align:right}
+#liveSec .lv-qq{padding:18px 18px 8px;background:linear-gradient(#FFF8E8,#fff)}
+#liveSec .lv-q{font-family:Georgia,serif;font-style:italic;font-size:26px;line-height:1.25;color:#0A1830}
+#liveSec .lv-q2{font-family:Georgia,serif;font-style:italic;font-size:22px;line-height:1.3;color:#9a7a1f;margin-top:6px}
+#liveSec .lv-qq p{font-size:12px;color:#6E7A8A;margin:8px 0 0}
+#liveSec .lv-rows{padding:6px 18px 18px}
+#liveSec .lv-r{padding:12px 0;border-bottom:1px dashed #E3DCC8}
+#liveSec .lv-r:last-child{border:0}
+#liveSec .lv-l{display:flex;align-items:center;gap:12px}
+#liveSec .lv-ic{width:38px;height:38px;border-radius:12px;background:#0A1830;display:grid;place-items:center;flex:none}
+#liveSec .lv-ic svg{width:19px;height:19px;stroke:#EACF85;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#liveSec .lv-l b{font-size:14.5px;color:#0A1830;flex:1}
+#liveSec .lv-n{font-size:24px;font-weight:800;color:#0A1830;font-variant-numeric:tabular-nums}
+#liveSec .lv-b{height:6px;border-radius:4px;background:#F1ECD9;margin:9px 0 0 50px;overflow:hidden}
+#liveSec .lv-b i{display:block;height:100%;width:0;background:linear-gradient(90deg,#C9A24B,#EACF85);border-radius:4px;transition:width 1.1s ease}
+#liveSec .lv-s{margin:7px 0 0 50px;font-size:11.5px;color:#6E7A8A;display:flex;flex-wrap:wrap;gap:4px 14px}
+#liveSec .lv-s u{text-decoration:none;color:#0F8F83;font-weight:700}
+#liveSec .lv-s em{font-style:normal}
+@media(max-width:380px){#liveSec .lv-q{font-size:23px}#liveSec .lv-q2{font-size:19px}#liveSec .lv-n{font-size:21px}}
+@media(prefers-reduced-motion:reduce){#liveSec .lv-dot::after{animation:none}#liveSec .lv-b i{transition:none}}
 /* ---------- PHASES (new) ---------- */
 #landingView #phases{background:radial-gradient(ellipse at 50% 0,#FFF8E6,#fff 62%);padding:84px 0 80px}
 #landingView #phases .ph-wrap{display:grid;grid-template-columns:1fr 1.9fr;gap:60px;align-items:end}
