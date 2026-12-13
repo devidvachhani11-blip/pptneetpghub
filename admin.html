@@ -2601,16 +2601,8 @@ async function loadSeriesAdmin() {
       const r = mk('div', 'sr-item'), t = mk('div');
       t.appendChild(mk('b', null, g.name)); t.appendChild(mk('span', null, fcSubjectLabel(g.subj || fcSubjectGuess(g.name)) + ' \u00B7 ' + g.n + (g.n === 1 ? ' card' : ' cards')));
       const b = mk('button', null, 'Edit'); b.addEventListener('click', () => renameSeriesTo(g, 'Series'));
-      const fx = mk('button', null, 'Move to front'); fx.title = 'Move the last N cards of this series to the front'; fx.style.marginLeft = '6px';
-      fx.addEventListener('click', async () => {
-        const a = prompt('This series has ' + g.n + ' cards.\nHow many cards from the END should move to the FRONT?\n(Example: cards show 11 to 30 then 1 to 10 -> type 10)', '10');
-        const k = parseInt(a, 10); if (!k || k < 1 || k >= g.n) return;
-        fx.disabled = true;
-        try { const n = await rotateSeries(g.name, k); showToast('\u2714 Done. ' + n + ' cards re-ordered.'); loadSeriesAdmin(); } catch (e) { showToast('Failed: ' + e.message, true); }
-        fx.disabled = false;
-      });
       const ro = mk('button', null, 'Reorder cards'); ro.style.marginLeft = '6px'; ro.addEventListener('click', () => openReorder(g));
-      r.appendChild(t); r.appendChild(b); r.appendChild(ro); r.appendChild(fx); box.appendChild(r);
+      r.appendChild(t); r.appendChild(b); r.appendChild(ro); box.appendChild(r);
     });
   } catch (e) { box.innerHTML = ''; box.appendChild(mk('p', 'hint', 'Could not load: ' + e.message)); }
 }

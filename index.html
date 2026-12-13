@@ -7279,7 +7279,10 @@ function fc2Paint() {
   pr.querySelector("b").textContent = CARDS.loaded ? rev + " of " + all.length + " cards" : "…";
   pr.querySelector("u i").style.width = (CARDS.loaded && all.length ? Math.round(rev / all.length * 100) : 0) + "%";
   // today's new
-  const nw = all.filter(fc2IsNew).sort((a, b) => fc2Rel(b) - fc2Rel(a)).slice(0, 10).sort((a, b) => String(a.__s).localeCompare(String(b.__s)) || ((a.seq - b.seq) || (fc2Rel(a) - fc2Rel(b)))), ts = r.querySelector(".fc2-today");
+  const nw0 = all.filter(fc2IsNew).sort((a, b) => fc2Rel(b) - fc2Rel(a)).slice(0, 10), pos = {}, newest = {};
+  nw0.forEach(it => { newest[it.__s] = Math.max(newest[it.__s] || 0, fc2Rel(it)); if (!pos[it.__s]) { const dk = seriesDeck("Series", it.__s, lib.exam); pos[it.__s] = {}; dk.forEach((x, i) => { pos[it.__s][x.id] = i; }); } });
+  // the strip follows the same serial order as inside the series (card 1, 2, 3 ...); the series with the newest card comes first
+  const nw = nw0.slice().sort((a, b) => (newest[b.__s] - newest[a.__s]) || String(a.__s).localeCompare(String(b.__s)) || (pos[a.__s][a.id] - pos[b.__s][b.id])), ts = r.querySelector(".fc2-today");
   ts.innerHTML = ""; ts.style.display = nw.length ? "" : "none";
   if (nw.length) {
     ts.appendChild(libEl("h5", null, "Today's new cards"));
