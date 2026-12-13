@@ -7157,15 +7157,10 @@ function renderList() {
 }
 
 // ---------- Series and Card Test: one tile per set ----------
-// The card number is read from the file name (e.g. "Pediatrics 26 hydrocephalus" -> 26). When every card in a series has its own number, the deck is shown in that serial order, whatever order the files were uploaded in.
-function cardNoOf(it) { const m = /(?:^|[^0-9])(\d{1,3})(?![0-9])/.exec(String(it.title || "")); return m ? parseInt(m[1], 10) : 0; }
 function seriesDeck(tab, name, exam) {
   const key = String(name).toLowerCase();
-  const d = ALL.filter(x => x.tab === tab && (!exam || isInicet(x) === (exam === "INICET")) && String(x.series).toLowerCase() === key && x.fileUrl && fileKind(x) === "image");
-  const nos = d.map(cardNoOf), serial = d.length > 1 && nos.every(n => n > 0) && new Set(nos).size === nos.length;
-  if (serial) { d.forEach(x => { x.__no = cardNoOf(x); }); return d.sort((p, q) => p.__no - q.__no); }
-  // no numbers in the file names: show the cards in the order they were added (upload / release time), oldest first
-  return d.sort((p, q) => (p.t - q.t) || (p.seq - q.seq) || p.title.localeCompare(q.title, undefined, { numeric: true }));
+  return ALL.filter(x => x.tab === tab && (!exam || isInicet(x) === (exam === "INICET")) && String(x.series).toLowerCase() === key && x.fileUrl && fileKind(x) === "image")
+    .sort((p, q) => (p.seq - q.seq) || (p.t - q.t) || p.title.localeCompare(q.title, undefined, { numeric: true }));
 }
 function seriesGroups(tab, q) {
   const g = {};
@@ -7284,7 +7279,7 @@ function fc2Paint() {
   pr.querySelector("b").textContent = CARDS.loaded ? rev + " of " + all.length + " cards" : "…";
   pr.querySelector("u i").style.width = (CARDS.loaded && all.length ? Math.round(rev / all.length * 100) : 0) + "%";
   // today's new
-  const nw = all.filter(fc2IsNew).sort((a, b) => fc2Rel(b) - fc2Rel(a)).slice(0, 10).sort((a, b) => String(a.__s).localeCompare(String(b.__s)) || ((a.__no || cardNoOf(a)) - (b.__no || cardNoOf(b))) || (fc2Rel(a) - fc2Rel(b))), ts = r.querySelector(".fc2-today");
+  const nw = all.filter(fc2IsNew).sort((a, b) => fc2Rel(b) - fc2Rel(a)).slice(0, 10).sort((a, b) => String(a.__s).localeCompare(String(b.__s)) || ((a.seq - b.seq) || (fc2Rel(a) - fc2Rel(b)))), ts = r.querySelector(".fc2-today");
   ts.innerHTML = ""; ts.style.display = nw.length ? "" : "none";
   if (nw.length) {
     ts.appendChild(libEl("h5", null, "Today's new cards"));

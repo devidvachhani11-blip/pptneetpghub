@@ -799,6 +799,7 @@
         <label>Card pictures</label>
         <input type="file" id="sr_files" class="file-inp" multiple accept=".png,.jpg,.jpeg,.webp">
         <p class="hint" id="sr_hint">Up to 10 MB each. PNG, JPG or WebP.</p>
+        <div style="margin:6px 0"><button type="button" class="ed-btn" id="sr_rev">Reverse order</button> <button type="button" class="ed-btn" id="sr_az">Sort A to Z</button> <span class="hint" style="display:inline">Use ↑ ↓ on each picture to fix the order before you upload. The first picture becomes card 1.</span></div>
         <div class="img-chips" id="sr_chips"></div>
         <label>Release on (optional)</label>
         <input type="datetime-local" id="sr_release">
@@ -2442,6 +2443,75 @@ async function rotateSeries(name, k) {
   for (let i = 0; i < ord.length; i += 400) { const wb = writeBatch(db); ord.slice(i, i + 400).forEach((x, j) => wb.update(dref(db, 'resources', x.id), { seq: i + j + 1 })); await wb.commit(); }
   return ord.length;
 }
+
+// ---- Reorder the cards of a series with pictures: up / down / top / end / go to position, then Save ----
+const RO_THUMBS = new Map();
+async function roThumb(row) {
+  if (RO_THUMBS.has(row.id)) return RO_THUMBS.get(row.id);
+  try {
+    const token = await window.__fb.auth.currentUser.getIdToken();
+    const r = await fetch('/api/file?key=' + encodeURIComponent(String(row.fileUrl).replace(/^r2:/, '')), { headers: { Authorization: 'Bearer ' + token } });
+    if (!r.ok) throw new Error('x');
+    const u = URL.createObjectURL(await r.blob()); RO_THUMBS.set(row.id, u); return u;
+  } catch (e) { return ''; }
+}
+async function openReorder(g) {
+  const rows = (await readCardDocs()).filter(x => x.tab !== 'Card Test' && seriesNameOf(x).toLowerCase() === String(g.name).toLowerCase() && x.fileUrl);
+  const sv = x => Number(x.seq) || (x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0);
+  rows.sort((p, q) => (sv(p) - sv(q)) || natCompare(p.title, q.title));
+  if (!rows.length) { showToast('No cards in this series.', true); return; }
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(10,24,48,.72);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:14px';
+  const box = document.createElement('div');
+  box.style.cssText = 'background:#fff;border-radius:16px;max-width:720px;width:100%;padding:16px 16px 90px;position:relative';
+  ov.appendChild(box);
+  const head = mk('div'); head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px';
+  head.appendChild(mk('b', null, 'Order: ' + g.name + ' (' + rows.length + ' cards)'));
+  const xb = mk('button', 'ed-btn', 'Close'); head.appendChild(xb); box.appendChild(head);
+  box.appendChild(mk('p', 'hint', 'Card 1 is shown first to students. Use the buttons to put each card in its place, then press Save order. The picture shows the card number.'));
+  const tools = mk('div'); tools.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:8px 0';
+  const bRev = mk('button', 'ed-btn', 'Reverse all'), bAz = mk('button', 'ed-btn', 'Sort by file name A to Z');
+  tools.appendChild(bRev); tools.appendChild(bAz); box.appendChild(tools);
+  const list = mk('div'); list.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px';
+  box.appendChild(list);
+  const bar = mk('div'); bar.style.cssText = 'position:sticky;bottom:-76px;margin-top:12px;background:#fff;padding:10px 0;display:flex;gap:8px;align-items:center';
+  const save = mk('button', 'btn', 'Save order'); const st = mk('span', 'hint', ''); bar.appendChild(save); bar.appendChild(st); box.appendChild(bar);
+  let dirty = false;
+  const imgs = new Map();
+  const move = (i, j) => { j = Math.max(0, Math.min(rows.length - 1, j)); if (j === i) return; const [x] = rows.splice(i, 1); rows.splice(j, 0, x); dirty = true; paint(); };
+  function paint() {
+    list.innerHTML = '';
+    rows.forEach((r, i) => {
+      const c = mk('div'); c.style.cssText = 'border:1.5px solid #E3DCC8;border-radius:12px;padding:8px;background:#FBF8F1;text-align:center';
+      const n = mk('div', null, '#' + (i + 1)); n.style.cssText = 'font-weight:800;font-size:18px;color:#0A1830';
+      let im = imgs.get(r.id);
+      if (!im) { im = document.createElement('img'); im.alt = ''; im.style.cssText = 'width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:8px;background:#eee;display:block;margin:4px 0'; imgs.set(r.id, im); roThumb(r).then(u => { if (u) im.src = u; }); }
+      const nm = mk('div', null, String(r.title || '').slice(0, 26)); nm.style.cssText = 'font-size:11px;color:#6E7A8A;overflow:hidden;white-space:nowrap;text-overflow:ellipsis';
+      const row1 = mk('div'); row1.style.cssText = 'display:flex;gap:4px;justify-content:center;margin-top:4px;flex-wrap:wrap';
+      [['⤒', 'Top', () => move(i, 0)], ['↑', 'Up', () => move(i, i - 1)], ['↓', 'Down', () => move(i, i + 1)], ['⤓', 'End', () => move(i, rows.length - 1)]].forEach(a => { const b = mk('button', 'ed-btn', a[0]); b.title = a[1]; b.style.minWidth = '34px'; b.addEventListener('click', a[2]); row1.appendChild(b); });
+      const row2 = mk('div'); row2.style.cssText = 'display:flex;gap:4px;justify-content:center;margin-top:5px';
+      const inp = document.createElement('input'); inp.type = 'number'; inp.min = 1; inp.max = rows.length; inp.placeholder = 'to #'; inp.style.cssText = 'width:62px;padding:4px';
+      const go = mk('button', 'ed-btn', 'Go'); go.addEventListener('click', () => { const v = parseInt(inp.value, 10); if (v >= 1 && v <= rows.length) move(i, v - 1); });
+      row2.appendChild(inp); row2.appendChild(go);
+      c.appendChild(n); c.appendChild(im); c.appendChild(nm); c.appendChild(row1); c.appendChild(row2); list.appendChild(c);
+    });
+    st.textContent = dirty ? 'Not saved yet.' : '';
+  }
+  bRev.addEventListener('click', () => { rows.reverse(); dirty = true; paint(); });
+  bAz.addEventListener('click', () => { rows.sort((p, q) => natCompare(p.title, q.title)); dirty = true; paint(); });
+  const close = () => { if (dirty && !confirm('Close without saving the new order?')) return; ov.remove(); };
+  xb.addEventListener('click', close);
+  save.addEventListener('click', async () => {
+    save.disabled = true; st.textContent = 'Saving…';
+    try {
+      const { db, writeBatch, doc: dref } = window.__fb;
+      for (let i = 0; i < rows.length; i += 400) { const wb = writeBatch(db); rows.slice(i, i + 400).forEach((x, j) => wb.update(dref(db, 'resources', x.id), { seq: i + j + 1 })); await wb.commit(); }
+      FREECARDS_SIG = ''; dirty = false;
+      showToast('✔ Order saved (' + rows.length + ' cards).'); ov.remove(); loadSeriesAdmin(); loadResourcesList();
+    } catch (e) { st.textContent = 'Failed: ' + e.message; save.disabled = false; }
+  });
+  document.body.appendChild(ov); paint();
+}
 async function fixSeriesOrder(name, tab) {
   tab = tab || 'Series';
   const { db, writeBatch, doc: dref } = window.__fb;
@@ -2507,6 +2577,12 @@ function srAddFiles(list) {
   srSizes();
   return SR.files.length - before;
 }
+
+document.addEventListener('click', e => {
+  const id = e.target && e.target.id;
+  if (id === 'sr_rev') { SR.files.reverse(); paintImgChips(SR, document.getElementById('sr_chips')); }
+  if (id === 'sr_az') { SR.files.sort((p, q) => natCompare(p.name, q.name)); paintImgChips(SR, document.getElementById('sr_chips')); }
+});
 async function srSizes() {
   const el = document.getElementById('sr_hint'), list = await imgSizes(SR.files);
   el.textContent = SR.files.length ? SR.files.length + (SR.files.length === 1 ? ' picture' : ' pictures') + ' chosen. ' + sizeNote(list) : 'Up to 10 MB each. PNG, JPG or WebP.';
@@ -2533,7 +2609,8 @@ async function loadSeriesAdmin() {
         try { const n = await rotateSeries(g.name, k); showToast('\u2714 Done. ' + n + ' cards re-ordered.'); loadSeriesAdmin(); } catch (e) { showToast('Failed: ' + e.message, true); }
         fx.disabled = false;
       });
-      r.appendChild(t); r.appendChild(b); r.appendChild(fx); box.appendChild(r);
+      const ro = mk('button', null, 'Reorder cards'); ro.style.marginLeft = '6px'; ro.addEventListener('click', () => openReorder(g));
+      r.appendChild(t); r.appendChild(b); r.appendChild(ro); r.appendChild(fx); box.appendChild(r);
     });
   } catch (e) { box.innerHTML = ''; box.appendChild(mk('p', 'hint', 'Could not load: ' + e.message)); }
 }
