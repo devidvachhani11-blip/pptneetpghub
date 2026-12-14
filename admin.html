@@ -5249,6 +5249,7 @@ async function loadStatsAdmin() {
 async function loadGameStats() {
   const box = document.getElementById('st_prem'); if (!box) return;
   try {
+    const { db, collection, getDocs } = window.__fb;
     const today = Math.floor((Date.now() + 19800000) / 86400000);
     let members = 0, blitzMem = 0, blitzPlays = 0, caseMem = 0, caseAns = 0, caseOk = 0, pearlMem = 0, pearlAns = 0, pearlsAll = 0, anyMem = 0;
     (await getDocs(collection(db, 'games'))).forEach(d => {
