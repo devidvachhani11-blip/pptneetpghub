@@ -4792,6 +4792,7 @@ function fcRebuildOrder(keepId) {
 }
 
 async function openDeck(list, startId, title, mode) {
+  try { trackOpen(startId); } catch (e) {}
   if (!list || !list.length) return;
   fcLoadSaved();
   FC.list = list; FC.title = title || (list[0] && list[0].series) || "Cards"; FC.kind = list[0] && list[0].tab === "Card Test" ? "cardtest" : "series"; FC.revealId = ""; FC.lastId = "";
@@ -8163,7 +8164,7 @@ function trackOpen(id) {
   if (!id || !currentUser || isAdminUser()) return;
   const p = opPending(); p[id] = (p[id] || 0) + 1;
   try { localStorage.setItem(opKey(), JSON.stringify(p)); } catch (e) {}
-  clearTimeout(OP.timer); OP.timer = setTimeout(opFlush, 15000);
+  clearTimeout(OP.timer); OP.timer = setTimeout(opFlush, 4000);
 }
 async function opFlush() {
   clearTimeout(OP.timer); OP.timer = null;
@@ -8183,7 +8184,11 @@ async function opFlush() {
     try { localStorage.setItem(opKey(), JSON.stringify(left)); } catch (e) {}
   } catch (e) { console.error("Could not save opens", e); }
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && OP.timer) opFlush(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && Object.keys(opPending()).length) opFlush(); });
+window.addEventListener("pagehide", () => { try { if (Object.keys(opPending()).length) opFlush(); } catch (e) {} });
+// Opens that could not be saved (tab closed, offline, app killed) stay on the phone and are retried here, so counts are not lost
+setInterval(() => { try { if (currentUser && !isAdminUser() && Object.keys(opPending()).length) opFlush(); } catch (e) {} }, 30000);
+setTimeout(() => { try { if (currentUser && !isAdminUser() && Object.keys(opPending()).length) opFlush(); } catch (e) {} }, 6000);
 
 // ---------- Practice (random questions from the whole question bank) ----------
 // The admin copies the whole bank into "practice": an index document and parts named pr_all_<n> (up to 300 questions each).
