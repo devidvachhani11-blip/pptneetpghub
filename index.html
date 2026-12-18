@@ -2506,7 +2506,7 @@
         <p>Updated every week. Real numbers from our library, not promises.</p>
       </div>
       <div class="lv-rows">
-        <div class="lv-r" data-k="pdfs"><div class="lv-l"><span class="lv-ic"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg></span><b>PDFs</b><span class="lv-n" data-n>0</span></div><div class="lv-b"><i></i></div><div class="lv-s"><span><u>PYT</u> <em data-s="pyt">0</em></span><span><u>PYQ</u> <em data-s="pyq">0</em></span><span><u>High-yield</u> <em data-s="hy">0</em></span></div></div>
+        <div class="lv-r" data-k="pdfs"><div class="lv-l"><span class="lv-ic"><svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg></span><b>PDFs</b><span class="lv-n" data-n>0</span></div><div class="lv-b"><i></i></div><div class="lv-s"><span><u>PYT</u> <em data-s="pyt">0</em></span><span><u>PYQ</u> <em data-s="pyq">0</em></span><span><u>High-yield</u> <em data-s="hy">0</em></span></div><div class="lv-pq" id="lvPq" style="display:none">Total PYQ questions <b id="lvPqN">0</b> <small>(100 per file)</small></div></div>
         <div class="lv-r" data-k="cards"><div class="lv-l"><span class="lv-ic"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg></span><b>Flashcards</b><span class="lv-n" data-n>0</span></div><div class="lv-b"><i></i></div></div>
         <div class="lv-r" data-k="mocks"><div class="lv-l"><span class="lv-ic"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg></span><b>Mock tests</b><span class="lv-n" data-n>0</span></div><div class="lv-b"><i></i></div></div>
         <div class="lv-r" data-k="gts"><div class="lv-l"><span class="lv-ic"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg></span><b>Grand tests (GT)</b><span class="lv-n" data-n>0</span></div><div class="lv-b"><i></i></div></div>
@@ -9037,6 +9037,7 @@ async function loadLive() {
     if (!(val.pdfs + val.cards + val.mocks + val.gts + val.puzzles + val.pool)) return;
     const sub = { pyt: d.pdfs.pyt, pyq: d.pdfs.pyq, hy: d.pdfs.hy, trap: d.pool.trap, ig: d.pool.integrated, normal: d.pool.normal };
     sec.querySelectorAll("[data-s]").forEach(e => { e.textContent = fmtN(sub[e.getAttribute("data-s")]); });
+    const pqn = num(d.pdfs.mrq), pqe = document.getElementById("lvPq"); if (pqe && pqn > 0) { document.getElementById("lvPqN").textContent = fmtN(pqn); pqe.style.display = ""; }   // only shown when there is at least one More Repeated file
     const max = Math.max.apply(null, Object.keys(val).map(k => val[k]));
     const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const rows = Array.prototype.slice.call(sec.querySelectorAll(".lv-r"));
@@ -9827,6 +9828,9 @@ initLanding();
 #liveSec .lv-s{margin:7px 0 0 50px;font-size:11.5px;color:#6E7A8A;display:flex;flex-wrap:wrap;gap:4px 14px}
 #liveSec .lv-s u{text-decoration:none;color:#0F8F83;font-weight:700}
 #liveSec .lv-s em{font-style:normal}
+#liveSec .lv-pq{margin:8px 0 0 50px;font-size:12.5px;color:#0A1830;font-weight:600}
+#liveSec .lv-pq b{font-size:17px;font-weight:800;color:#9a7a1f;margin:0 2px;font-variant-numeric:tabular-nums}
+#liveSec .lv-pq small{font-size:10.5px;color:#6E7A8A;font-weight:500}
 @media(max-width:380px){#liveSec .lv-q{font-size:23px}#liveSec .lv-q2{font-size:19px}#liveSec .lv-n{font-size:21px}}
 @media(prefers-reduced-motion:reduce){#liveSec .lv-dot::after{animation:none}#liveSec .lv-b i{transition:none}}
 /* ---------- PHASES (new) ---------- */

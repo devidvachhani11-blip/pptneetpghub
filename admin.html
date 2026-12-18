@@ -4763,6 +4763,7 @@ async function refreshLiveStats(manual) {
     const ok = rs.filter(live);
     const pdf = tab => ok.filter(r => r.tab === tab && r.fileUrl).length;
     const pyt = pdf('PYTs'), pyq = pdf('PYQs'), hy = pdf('High Yield');
+    const mrFiles = ok.filter(r => r.tab === 'PYQs' && r.fileUrl && /more\s*repeated/i.test(String(r.title || ''))).length;   // each More Repeated file = 100 questions
     const cards = ok.filter(r => r.tab === 'Series' || r.tab === 'Card Test').length;
     let mocks = 0, gts = 0;
     (await getDocs(collection(db, 'tests'))).forEach(d => { if (d.data().gt) gts++; else mocks++; });
@@ -4775,9 +4776,9 @@ async function refreshLiveStats(manual) {
     if (ix.exists()) { const d = ix.data(); total = Number(d.total) || 0; (d.subjects || []).forEach(x => { trap += Number(x.traps) || 0; }); }
     const integrated = await cnt('practice', 'ig_all', d => Number(d.total) || 0);
     const pool = { total: total + integrated, trap: trap, integrated: integrated, normal: Math.max(0, total - trap) };
-    const out = { pdfs: { total: pyt + pyq + hy, pyt: pyt, pyq: pyq, hy: hy }, cards: cards, mocks: mocks, gts: gts, puzzles: puzzles, pool: pool, updatedAt: serverTimestamp() };
+    const out = { pdfs: { total: pyt + pyq + hy, pyt: pyt, pyq: pyq, hy: hy, mrq: mrFiles * 100 }, cards: cards, mocks: mocks, gts: gts, puzzles: puzzles, pool: pool, updatedAt: serverTimestamp() };
     await setDoc(doc(db, 'sample', 'live'), out);
-    say('Saved on the public home: PDFs ' + out.pdfs.total + ' · Flashcards ' + cards + ' · Mocks ' + mocks + ' · GT ' + gts + ' · Puzzles ' + puzzles + ' · Pool ' + pool.total + '.');
+    say('Saved on the public home: PDFs ' + out.pdfs.total + ' · Total PYQ questions ' + out.pdfs.mrq + ' · Flashcards ' + cards + ' · Mocks ' + mocks + ' · GT ' + gts + ' · Puzzles ' + puzzles + ' · Pool ' + pool.total + '.');
     if (manual) showToast('Live numbers refreshed');
   } catch (e) { say('Could not refresh: ' + (e && e.message ? e.message : e)); if (manual) showToast('Live refresh failed', true); }
   finally { if (btn) btn.disabled = false; }
