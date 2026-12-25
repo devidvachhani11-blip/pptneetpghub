@@ -1876,6 +1876,39 @@ async function tgAlert(env, key, text, gapMs) {
   } catch (e) { return false; }
 }
 
+// The app tells us when a student tries a screenshot in the PDF reader (Android 14+).
+// One alert per student every 10 minutes; a second "repeat" alert when they keep trying.
+const shotTimes = new Map();   // email -> recent attempt times
+async function handleShotAlert(request, env) {
+  const user = await requireUser(request, env);
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return json({ ok: true, skipped: true });
+  let body = {}; try { body = await request.json(); } catch (e) {}
+  const clean = (v, n) => String(v || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, n);
+  const title = clean(body.title, 140), device = clean(body.device, 80);
+  const page = Math.max(0, Math.min(5000, parseInt(body.page, 10) || 0));
+  const now = Date.now();
+  const list = (shotTimes.get(user.email) || []).filter(t => now - t < 3600000);
+  list.push(now); shotTimes.set(user.email, list.slice(-50)); trimMap(shotTimes, 500);
+  const when = new Date(now).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const site = String(env.SITE_URL || '').replace(/\/$/, '');
+  const admin = site ? site + '/admin.html' : '';
+  let sent = false;
+  const key = 'shot:' + user.email;
+  if (now - (alertSeen.get(key) || 0) >= 10 * 60 * 1000) {
+    alertSeen.set(key, now); trimMap(alertSeen, 200);
+    const text = '\uD83D\uDCF8 Screenshot attempt (PPT app)\nUser: ' + user.email + '\nPDF: ' + (title || '-') + (page ? '\nPage: ' + page : '') +
+      (device ? '\nDevice: ' + device : '') + '\nTime: ' + when + '\nBlocked: the screenshot was black';
+    sent = await tgSend(env, env.TELEGRAM_CHAT_ID, text, admin, 'Open admin panel');
+  }
+  const in10 = list.filter(t => now - t < 10 * 60 * 1000).length;
+  const rkey = 'shotrep:' + user.email;
+  if (in10 >= 5 && now - (alertSeen.get(rkey) || 0) >= 60 * 60 * 1000) {
+    alertSeen.set(rkey, now); trimMap(alertSeen, 200);
+    await tgSend(env, env.TELEGRAM_CHAT_ID, '\u26A0\uFE0F Repeat screenshot attempts\n' + user.email + ' tried ' + in10 + ' times in 10 minutes.\nOpen admin to review this account.', admin, 'Open admin panel');
+  }
+  return json({ ok: true, sent });
+}
+
 // The website tells us when something failed for a student (payment not saved, library not loading).
 const PROBLEM_LABELS = {
   'payment-save': 'A student could not save a payment',
@@ -2329,6 +2362,7 @@ export default {
       if (url.pathname === '/api/announce' && request.method === 'POST') return await handleAnnounce(request, env);
       if (url.pathname === '/api/gt-session' && request.method === 'POST') return await handleGtSession(request, env);
       if (url.pathname === '/api/report-problem' && request.method === 'POST') return await handleReportProblem(request, env);
+      if (url.pathname === '/api/shot-alert' && request.method === 'POST') return await handleShotAlert(request, env);
       if (url.pathname === '/api/admin-health' && (request.method === 'GET' || request.method === 'POST')) return await handleAdminHealth(request, env, url);
       if (url.pathname === '/api/backup' && ['GET', 'POST', 'DELETE'].indexOf(request.method) > -1) return await handleBackup(request, env, url);
       if (url.pathname === '/api/telegram-links' && (request.method === 'POST' || request.method === 'DELETE')) return await handleTelegramLinks(request, env, url);
