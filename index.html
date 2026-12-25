@@ -7819,7 +7819,7 @@ function setViewerWatermark() {
   const el = document.getElementById('wmEmail');
   if (!el) return;
   const email = (currentUser && currentUser.email) || '';
-  const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='420' height='260'><text x='30' y='150' transform='rotate(-24 210 130)' font-family='sans-serif' font-size='13' font-weight='500' fill='rgba(90,98,110,0.11)'>" +
+  const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='520' height='280'><text x='20' y='160' transform='rotate(-24 260 140)' font-family='sans-serif' font-size='13' font-weight='600' fill='rgba(90,98,110,0.11)'>pptneetpghub.com · " +
     email.replace(/[&<>"']/g, '') + "</text></svg>";
   el.style.backgroundImage = 'url("data:image/svg+xml;utf8,' + encodeURIComponent(svg) + '")';
 }
@@ -10227,5 +10227,39 @@ mbNavPaint=function(){
 })();
 </script>
 <script>(function(){var c=document.getElementById('phCards'),d=document.getElementById('phDots');if(!c||!d)return;c.addEventListener('scroll',function(){var w=c.firstElementChild?c.firstElementChild.offsetWidth+14:1,i=Math.round(c.scrollLeft/w);[].forEach.call(d.children,function(x,k){x.className=k===i?'on':''})},{passive:true});})();</script>
+<script id="pdfGuard">
+// PDF reader: no right-click, long-press save, copy, save or print while a PDF is open.
+(function () {
+  const open = () => {
+    const v = document.getElementById("viewerOverlay"), f = document.getElementById("fdViewer");
+    return (v && v.classList.contains("open")) || (f && f.classList.contains("on"));
+  };
+  const inPdf = t => t && t.closest && t.closest("#viewerBody, #fdvBody, .pdf-wrap");
+  let last = 0;
+  function note() {
+    const now = Date.now(); if (now - last < 1500) return; last = now;
+    let t = document.getElementById("pdfGuardToast");
+    if (!t) { t = document.createElement("div"); t.id = "pdfGuardToast"; t.setAttribute("role", "status"); t.innerHTML = '<span aria-hidden="true">\uD83D\uDD12</span><span>Saving and copying is turned off for PDFs.</span>'; document.body.appendChild(t); }
+    t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), 2200);
+  }
+  document.addEventListener("contextmenu", e => { if (inPdf(e.target)) { e.preventDefault(); note(); } }, true);
+  document.addEventListener("copy", e => { if (open()) { e.preventDefault(); note(); } }, true);
+  document.addEventListener("dragstart", e => { if (inPdf(e.target)) e.preventDefault(); }, true);
+  document.addEventListener("keydown", e => {
+    if (!open() || !(e.ctrlKey || e.metaKey)) return;
+    const k = String(e.key || "").toLowerCase();
+    if (k === "c" || k === "s" || k === "p" || k === "a") { e.preventDefault(); note(); }
+  }, true);
+  let timer = null;
+  document.addEventListener("touchstart", e => { if (!inPdf(e.target) || (e.touches && e.touches.length > 1)) return; clearTimeout(timer); timer = setTimeout(note, 600); }, { passive: true, capture: true });
+  ["touchend", "touchmove", "touchcancel"].forEach(n => document.addEventListener(n, () => clearTimeout(timer), { passive: true, capture: true }));
+})();
+</script>
+<style id="pdfGuardCss">
+#viewerBody, #fdvBody { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#pdfGuardToast { position: fixed; left: 50%; bottom: 92px; transform: translate(-50%, 20px); z-index: 99999; background: #0A1830; color: #fff; border-radius: 14px; padding: 12px 16px; font: 500 13.5px/1.35 Inter, Arial, sans-serif; display: flex; gap: 10px; align-items: center; box-shadow: 0 12px 30px rgba(0,0,0,.35); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: calc(100vw - 40px); }
+#pdfGuardToast.on { opacity: 1; transform: translate(-50%, 0); }
+@media print { #viewerOverlay, #fdViewer { display: none !important; } }
+</style>
 </body>
 </html>
