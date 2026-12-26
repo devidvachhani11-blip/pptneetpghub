@@ -2232,14 +2232,14 @@ async function sampleCardKeys(env) {
   if (res.status === 200) {
     const f = ((await res.json()).fields) || {};
     const vals = (f.cards && f.cards.arrayValue && f.cards.arrayValue.values) || [];
-    keys = vals.slice(0, 5).map(v => { const m = (v.mapValue && v.mapValue.fields) || {}; return (m.key && m.key.stringValue) || ''; });
+    keys = vals.slice(0, 10).map(v => { const m = (v.mapValue && v.mapValue.fields) || {}; return (m.key && m.key.stringValue) || ''; });
   } else if (res.status !== 404) throw new HttpError(502, 'Could not read the sample cards');
   sampleCardsCache.at = Date.now(); sampleCardsCache.keys = keys;
   return keys;
 }
 async function handleSampleCard(env, url) {
   const i = parseInt(url.searchParams.get('i') || '', 10);
-  if (!(i >= 0 && i < 5)) throw new HttpError(404, 'Not found');
+  if (!(i >= 0 && i < 10)) throw new HttpError(404, 'Not found');
   const key = (await sampleCardKeys(env))[i];
   const ext = key ? key.split('.').pop() : '';
   if (!key || RESERVED_PREFIXES.some(p => key.indexOf(p) === 0) || ['png', 'jpg', 'jpeg', 'webp'].indexOf(ext) === -1) throw new HttpError(404, 'Not found');
