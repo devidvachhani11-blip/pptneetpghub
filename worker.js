@@ -216,6 +216,37 @@ async function freeCardKeys(env) {
   freeCardsCache.at = Date.now(); freeCardsCache.keys = keys;
   return keys;
 }
+// ---------- Guest cards (app, no sign-in): the first free card of the 10 newest series ----------
+// Same public list as the free cards (sample/freecards). A new series pushes the oldest one out of the 10.
+const guestCardsCache = { at: 0, keys: new Set() };
+async function guestCardKeys(env) {
+  if (Date.now() - guestCardsCache.at < 60 * 1000) return guestCardsCache.keys;
+  const res = await fetch('https://firestore.googleapis.com/v1/projects/' + env.PROJECT_ID + '/databases/(default)/documents/sample/freecards');
+  const keys = new Set();
+  if (res.status === 200) {
+    const f = ((await res.json()).fields) || {};
+    const ser = ((f.series && f.series.arrayValue && f.series.arrayValue.values) || []).map((v, i) => {
+      const m = (v.mapValue && v.mapValue.fields) || {};
+      const at = m.at ? Number(m.at.integerValue || m.at.doubleValue || 0) : 0;
+      const cs = (m.cards && m.cards.arrayValue && m.cards.arrayValue.values) || [];
+      const c0 = cs.length ? ((cs[0].mapValue && cs[0].mapValue.fields) || {}) : {};
+      return { at: at, i: i, key: (c0.key && c0.key.stringValue) || '' };
+    }).filter(x => x.key);
+    ser.sort((a, b) => (b.at - a.at) || (a.i - b.i));
+    ser.slice(0, 10).forEach(x => keys.add(x.key));
+  } else if (res.status !== 404) throw new HttpError(502, 'Could not read the free cards');
+  guestCardsCache.at = Date.now(); guestCardsCache.keys = keys;
+  return keys;
+}
+async function handleGuestCard(env, url) {
+  const key = cleanKey(url.searchParams.get('key'));
+  const ext = key.split('.').pop().toLowerCase();
+  if (RESERVED_PREFIXES.some(p => key.indexOf(p) === 0) || ['png', 'jpg', 'jpeg', 'webp'].indexOf(ext) === -1) throw new HttpError(404, 'File not found');
+  if (!(await guestCardKeys(env)).has(key)) throw new HttpError(404, 'File not found');
+  const obj = await env.FILES.get(key);
+  if (!obj) throw new HttpError(404, 'File not found');
+  return new Response(obj.body, { headers: { 'Content-Type': MIME[ext], 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' } });
+}
 async function handleFreeCard(request, env, url) {
   await requireUser(request, env);
   const key = cleanKey(url.searchParams.get('key'));
@@ -2232,14 +2263,14 @@ async function sampleCardKeys(env) {
   if (res.status === 200) {
     const f = ((await res.json()).fields) || {};
     const vals = (f.cards && f.cards.arrayValue && f.cards.arrayValue.values) || [];
-    keys = vals.slice(0, 10).map(v => { const m = (v.mapValue && v.mapValue.fields) || {}; return (m.key && m.key.stringValue) || ''; });
+    keys = vals.slice(0, 5).map(v => { const m = (v.mapValue && v.mapValue.fields) || {}; return (m.key && m.key.stringValue) || ''; });
   } else if (res.status !== 404) throw new HttpError(502, 'Could not read the sample cards');
   sampleCardsCache.at = Date.now(); sampleCardsCache.keys = keys;
   return keys;
 }
 async function handleSampleCard(env, url) {
   const i = parseInt(url.searchParams.get('i') || '', 10);
-  if (!(i >= 0 && i < 10)) throw new HttpError(404, 'Not found');
+  if (!(i >= 0 && i < 5)) throw new HttpError(404, 'Not found');
   const key = (await sampleCardKeys(env))[i];
   const ext = key ? key.split('.').pop() : '';
   if (!key || RESERVED_PREFIXES.some(p => key.indexOf(p) === 0) || ['png', 'jpg', 'jpeg', 'webp'].indexOf(ext) === -1) throw new HttpError(404, 'Not found');
@@ -2354,6 +2385,7 @@ export default {
       if (url.pathname === '/api/free-deck' && (request.method === 'GET' || request.method === 'PUT')) return await handleFreeDeck(request, env);
       if (url.pathname === '/api/free-file' && request.method === 'GET') return await handleFreeFile(request, env, url);
       if (url.pathname === '/api/free-card' && request.method === 'GET') return await handleFreeCard(request, env, url);
+      if (url.pathname === '/api/guest-card' && request.method === 'GET') return await handleGuestCard(env, url);
       if (url.pathname === '/api/file' && request.method === 'GET') return await handleGet(request, env, url);
       if (url.pathname === '/api/file' && request.method === 'DELETE') return await handleDelete(request, env, url);
       if (url.pathname === '/api/upload' && request.method === 'PUT') return await handleUpload(request, env, url);

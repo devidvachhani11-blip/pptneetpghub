@@ -1057,8 +1057,8 @@
         <p class="hint" id="pm_status"></p>
       </div>
       <div class="card">
-        <h3>Home sample: card slider (up to 10 cards)</h3>
-        <p class="hint" style="margin-top:-6px">Pick 1 card from each of up to 10 different series. The website home slider shows the first 5; the app shows all of them. Visitors who are not signed in swipe through them, and the last slide asks them to join Premium. Only these picked pictures (and their answers) become public. Everything else stays private.</p>
+        <h3>Home sample: card slider (up to 5 cards)</h3>
+        <p class="hint" style="margin-top:-6px">Pick 1 card from each of up to 5 different series. Visitors who are not signed in swipe through them, and the last slide asks them to join Premium. Only these picked pictures (and their answers) become public. Everything else stays private.</p>
         <div id="sm_slots"></div>
         <div class="t-actions">
           <button class="btn" id="sm_csave">Save slider</button>
@@ -2556,7 +2556,9 @@ async function syncFreeCards(rows) {
     const series = Object.keys(g).map(k => g[k]).sort((p, q) => natCompare(p.name, q.name)).map(s => {
       s.rows.sort((p, q) => (Number(p.seq) || (p.createdAt && p.createdAt.toMillis ? p.createdAt.toMillis() : 0)) - (Number(q.seq) || (q.createdAt && q.createdAt.toMillis ? q.createdAt.toMillis() : 0)) || natCompare(p.title, q.title));
       const sj = (s.rows.find(r => r.fcSubject) || {}).fcSubject || fcSubjectGuess(s.name);
-      return { name: s.name, subject: sj, total: s.rows.length, cards: s.rows.slice(0, 2).map(r => ({ key: String(r.fileUrl).slice(3), title: String(r.title || 'Card').slice(0, 80) })) };
+      const tm = r => (r.releaseAt && r.releaseAt.toMillis ? r.releaseAt.toMillis() : 0) || (r.createdAt && r.createdAt.toMillis ? r.createdAt.toMillis() : 0);
+      const at = s.rows.reduce((m, r) => { const t = tm(r); return t && (!m || t < m) ? t : m; }, 0);   // when the series started (for "newest series first" in the app)
+      return { name: s.name, subject: sj, total: s.rows.length, at: at, cards: s.rows.slice(0, 2).map(r => ({ key: String(r.fileUrl).slice(3), title: String(r.title || 'Card').slice(0, 80) })) };
     });
     const sig = JSON.stringify(series);
     if (sig === FREECARDS_SIG) return;
@@ -6031,7 +6033,7 @@ async function loadSampleAdmin() {
     const s = await getDoc(doc(db, 'sample', 'cards'));
     const cur = s.exists() && Array.isArray(s.data().cards) ? s.data().cards : [];
     const box = document.getElementById('sm_slots'); box.innerHTML = '';
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 5; i++) {
       box.appendChild(mk('label', null, 'Slide ' + (i + 1)));
       const sel = document.createElement('select'); sel.id = 'sm_c' + i;
       const o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'No card'; sel.appendChild(o0);
@@ -6240,7 +6242,7 @@ async function removeSampleQs() {
 }
 async function saveSampleCards() {
   const picks = [];
-  for (let i = 0; i < 10; i++) { const v = document.getElementById('sm_c' + i).value; if (v !== '') picks.push(SM.cards[Number(v)]); }
+  for (let i = 0; i < 5; i++) { const v = document.getElementById('sm_c' + i).value; if (v !== '') picks.push(SM.cards[Number(v)]); }
   if (!picks.length) { showToast('Pick at least 1 card, or press Remove slider.', true); return; }
   const names = picks.map(r => seriesNameOf(r).toLowerCase());
   if (names.some((n, i) => names.indexOf(n) !== i)) { showToast('Two slides are from the same series. Pick 1 card from each series.', true); return; }
@@ -6255,7 +6257,7 @@ async function saveSampleCards() {
 }
 async function removeSampleCards() {
   if (!confirm('Remove the card slider from the home page?')) return;
-  try { const { db, doc, deleteDoc } = window.__fb; await deleteDoc(doc(db, 'sample', 'cards')); document.getElementById('sm_cstatus').textContent = 'Removed. The slider is hidden now.'; for (let i = 0; i < 10; i++) document.getElementById('sm_c' + i).value = ''; showToast('Removed'); }
+  try { const { db, doc, deleteDoc } = window.__fb; await deleteDoc(doc(db, 'sample', 'cards')); document.getElementById('sm_cstatus').textContent = 'Removed. The slider is hidden now.'; for (let i = 0; i < 5; i++) document.getElementById('sm_c' + i).value = ''; showToast('Removed'); }
   catch (e) { showToast('Failed: ' + e.message, true); }
 }
 document.getElementById('sm_save').addEventListener('click', saveSampleQs);
