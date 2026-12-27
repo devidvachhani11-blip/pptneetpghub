@@ -6442,12 +6442,14 @@ function paymentRow(id, p, withActions) {
   const top = mk('div', 'top');
   const whoEl = mk('div', 'who', p.name || '(no name)');
   if (p.kind === 'renewal') whoEl.appendChild(mk('span', 'badge renew', 'Renewal'));
+  if (p.kind === 'play') whoEl.appendChild(mk('span', 'badge renew', 'Google Play'));
   top.appendChild(whoEl);
   top.appendChild(mk('div', 'amt', '₹' + (p.amount != null ? p.amount : '—')));
   row.appendChild(top);
   row.appendChild(mk('div', 'mail', p.email || '—'));
   if (p.telegram) row.appendChild(mk('div', 'mail', 'Telegram: ' + p.telegram));
   if (p.manual) row.appendChild(mk('div', 'mail', 'Manual · ' + mpViaLabel(p.via) + (p.note ? ' · ' + p.note : '')));
+  if (p.kind === 'play') row.appendChild(mk('div', 'mail', 'Paid in the app with Google Play' + (p.orderId ? ' · ' + p.orderId : '')));
 
   const utrLine = mk('div', 'utr-line');
   utrLine.appendChild(mk('span', 'utr', id));

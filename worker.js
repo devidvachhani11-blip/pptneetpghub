@@ -1896,6 +1896,127 @@ async function handlePublic(request, env, url) {
 
 // ---------- Alerts to the admin on Telegram when something breaks ----------
 const alertSeen = new Map();   // key -> time, so the same problem is not repeated for a while
+// ---------- Google Play purchase (app) ----------
+// The app sends the Play purchase token here. We check it with Google Play, then give Premium the same way
+// the admin's "Approve" does (payments + members), and acknowledge the purchase so Google does not refund it.
+// Needs: secret PLAY_SA_JSON (service account JSON key with Play "View financial data" + "Manage orders" and
+// the Firebase project role "Cloud Datastore User"). Optional var PLAY_PACKAGE (default com.pptneetpghub.app).
+const PLAY_PRODUCT = 'premium_neetpg_2027';
+const APP_PRICE = { 500: 599, 1000: 1199, 2000: 2399 };
+let saTokenCache = { token: '', exp: 0 };
+
+function bytesToB64url(bytes) {
+  let s = ''; const b = new Uint8Array(bytes);
+  for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function saAccessToken(env) {
+  if (saTokenCache.token && saTokenCache.exp > Date.now() + 60000) return saTokenCache.token;
+  if (!env.PLAY_SA_JSON) throw new HttpError(503, 'App payments are not set up yet.');
+  const sa = JSON.parse(env.PLAY_SA_JSON);
+  const now = Math.floor(Date.now() / 1000);
+  const enc = o => bytesToB64url(new TextEncoder().encode(JSON.stringify(o)));
+  const head = enc({ alg: 'RS256', typ: 'JWT' });
+  const body = enc({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/androidpublisher https://www.googleapis.com/auth/datastore', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 });
+  const pem = String(sa.private_key).replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  const der = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(head + '.' + body));
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=' + head + '.' + body + '.' + bytesToB64url(sig)
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || !j.access_token) throw new HttpError(502, 'Could not sign in to Google Play. Try again in a minute.');
+  saTokenCache = { token: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 };
+  return j.access_token;
+}
+
+const FS_BASE = env => 'https://firestore.googleapis.com/v1/projects/' + env.PROJECT_ID + '/databases/(default)/documents';
+async function fsGetSA(env, tok, path) {
+  const r = await fetch(FS_BASE(env) + '/' + path, { headers: { Authorization: 'Bearer ' + tok } });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new HttpError(502, 'Database error (' + r.status + ')');
+  return (await r.json()).fields || {};
+}
+
+function istEndOfDay(ymd) { const t = Date.parse(ymd + 'T23:59:59+05:30'); return isNaN(t) ? 0 : t; }
+
+async function handlePlayVerify(request, env) {
+  const user = await requireUser(request, env);
+  const uid = JSON.parse(new TextDecoder().decode(b64urlToBytes(user.token.split('.')[1]))).sub;
+  const b = await request.json().catch(() => ({}));
+  const token = String(b.purchaseToken || '');
+  const product = String(b.productId || PLAY_PRODUCT);
+  if (!token || token.length > 1000 || product !== PLAY_PRODUCT) throw new HttpError(400, 'Bad purchase.');
+  const pkg = env.PLAY_PACKAGE || 'com.pptneetpghub.app';
+  const tok = await saAccessToken(env);
+  const gp = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/' + pkg + '/purchases/products/' + product + '/tokens/' + encodeURIComponent(token);
+  const pr = await fetch(gp, { headers: { Authorization: 'Bearer ' + tok } });
+  if (!pr.ok) throw new HttpError(400, 'Google Play does not know this purchase.');
+  const p = await pr.json();
+  if (p.purchaseState === 2) return json({ ok: false, pending: true, message: 'Payment is pending. Premium opens as soon as Google confirms it.' });
+  if (p.purchaseState !== 0) throw new HttpError(400, 'This purchase was cancelled or refunded.');
+  if (p.obfuscatedExternalAccountId && p.obfuscatedExternalAccountId !== uid) throw new HttpError(403, 'This purchase belongs to another account. Sign in with the email you bought it with.');
+  const orderId = String(p.orderId || ('T' + token.slice(-20))).replace(/[^A-Za-z0-9.-]/g, '');
+  const payId = 'GP-' + orderId.replace(/\./g, '-');
+
+  const old = await fsGetSA(env, tok, 'payments/' + payId);
+  if (old && old.email && old.email.stringValue && old.email.stringValue !== user.email) throw new HttpError(403, 'This purchase is already used by another account.');
+  const mem = await fsGetSA(env, tok, 'members/' + encodeURIComponent(user.email));
+  let memberId = mem && mem.memberId && mem.memberId.stringValue || '';
+  let until = mem && mem.expiresAt && mem.expiresAt.timestampValue ? Date.parse(mem.expiresAt.timestampValue) : 0;
+
+  if (!old) {
+    const cfg = await fsGetSA(env, tok, 'config/membership');
+    const def = cfg && cfg.endDate && cfg.endDate.stringValue ? istEndOfDay(cfg.endDate.stringValue) : 0;
+    let end = def || until;
+    if (until && end && until > end) end = until;
+    const pc = await fsGetSA(env, tok, 'config/pricing');
+    const site = pc && pc.price ? Number(pc.price.integerValue || pc.price.doubleValue || 500) : 500;
+    const amount = APP_PRICE[site] || 599;
+    if (!memberId) {
+      const used = new Set();
+      let pageToken = '';
+      do {
+        const r = await fetch(FS_BASE(env) + '/members?pageSize=300&mask.fieldPaths=memberId' + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''), { headers: { Authorization: 'Bearer ' + tok } });
+        const j = await r.json().catch(() => ({}));
+        (j.documents || []).forEach(d => { const v = d.fields && d.fields.memberId && d.fields.memberId.stringValue; if (v) used.add(v); });
+        pageToken = j.nextPageToken || '';
+      } while (pageToken);
+      for (let i = 0; i < 1000 && !memberId; i++) { const id = String(10000 + Math.floor(Math.random() * 90000)); if (!used.has(id)) memberId = id; }
+    }
+    const nowIso = new Date().toISOString();
+    const docName = path => 'projects/' + env.PROJECT_ID + '/databases/(default)/documents/' + path;
+    const mFields = { utr: { stringValue: payId }, amount: { integerValue: String(amount) }, memberId: { stringValue: memberId },
+      expiresAt: end ? { timestampValue: new Date(end).toISOString() } : { nullValue: null } };
+    if (mem) mFields.renewedAt = { timestampValue: nowIso };
+    else { mFields.addedAt = { timestampValue: nowIso }; mFields.note = { stringValue: 'Paid \u20B9' + amount + ' · Google Play ' + orderId }; }
+    const writes = [
+      { update: { name: docName('payments/' + payId), fields: {
+          email: { stringValue: user.email }, name: { stringValue: '' }, utr: { stringValue: payId }, amount: { integerValue: String(amount) },
+          status: { stringValue: 'approved' }, kind: { stringValue: 'play' }, via: { stringValue: 'googleplay' }, orderId: { stringValue: orderId },
+          createdAt: { timestampValue: p.purchaseTimeMillis ? new Date(Number(p.purchaseTimeMillis)).toISOString() : nowIso }, reviewedAt: { timestampValue: nowIso } } },
+        currentDocument: { exists: false } },
+      { update: { name: docName('members/' + user.email), fields: mFields }, updateMask: { fieldPaths: Object.keys(mFields) } }
+    ];
+    const cr = await fetch(FS_BASE(env) + ':commit', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }) });
+    if (!cr.ok) {
+      const again = await fsGetSA(env, tok, 'payments/' + payId);   // another request may have just saved it
+      if (!again) throw new HttpError(502, 'Could not save your Premium. Tap "Restore purchase" in a minute.');
+    } else {
+      until = end;
+      memberCache.delete(user.email);
+      try { await tgSend(env, env.TELEGRAM_CHAT_ID, '\uD83D\uDCB3 Google Play purchase: ' + user.email + ' · \u20B9' + amount + ' · ID ' + memberId, '', ''); } catch (e) {}
+    }
+  }
+  if (p.acknowledgementState !== 1) {
+    try { await fetch(gp + ':acknowledge', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: '{}' }); } catch (e) {}
+  }
+  return json({ ok: true, memberId: memberId, until: until });
+}
+
 async function tgAlert(env, key, text, gapMs) {
   try {
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return false;
@@ -2386,6 +2507,7 @@ export default {
       if (url.pathname === '/api/free-file' && request.method === 'GET') return await handleFreeFile(request, env, url);
       if (url.pathname === '/api/free-card' && request.method === 'GET') return await handleFreeCard(request, env, url);
       if (url.pathname === '/api/guest-card' && request.method === 'GET') return await handleGuestCard(env, url);
+      if (url.pathname === '/api/play-verify' && request.method === 'POST') return await handlePlayVerify(request, env);
       if (url.pathname === '/api/file' && request.method === 'GET') return await handleGet(request, env, url);
       if (url.pathname === '/api/file' && request.method === 'DELETE') return await handleDelete(request, env, url);
       if (url.pathname === '/api/upload' && request.method === 'PUT') return await handleUpload(request, env, url);
