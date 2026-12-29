@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="/app/">
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=Edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="description" content="PPT NEET PG app for iPhone and iPad.">
+  <meta name="theme-color" content="#FBF8F1">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="PPT NEET PG">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+  <title>PPT NEET PG</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #FBF8F1; }
+    #pptSplash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+      font-family: -apple-system, system-ui, sans-serif; color: #0A1830; }
+    #pptSplash img { width: 120px; height: 120px; border-radius: 50%; border: 3px solid #D4AF55; box-shadow: 0 10px 30px rgba(178,130,24,.25); }
+    #pptSplash b { font-size: 22px; } #pptSplash small { color: #6E7A8A; font-size: 13px; }
+    #pptSplash i { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #E9DDBB; border-top-color: #B28218; animation: s 1s linear infinite; }
+    @keyframes s { to { transform: rotate(360deg); } }
+  </style>
+  <!-- pdf.js draws PDF pages in the web app (the Android app uses its own reader) -->
+  <script async src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+</head>
+<body>
+  <div id="pptSplash"><img src="icons/Icon-192.png" alt=""><b>PPT NEET PG</b><i></i><small>Opening…</small></div>
+  <script>
+  // Helpers the Dart code calls (lib/web/bits_web.dart).
+  (function () {
+    const ok = (v) => /^[A-Za-z0-9-]{16,64}$/.test(v || "");
+    let doc = null;
+    function waitPdf() {
+      return new Promise((res, rej) => {
+        let n = 0;
+        (function t() {
+          if (window.pdfjsLib) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+            return res(window.pdfjsLib);
+          }
+          if (++n > 200) return rej(new Error("pdf.js did not load"));
+          setTimeout(t, 50);
+        })();
+      });
+    }
+    window.pptWeb = {
+      // same device ID as the website on this browser (localStorage + cookie), so both count as one device
+      deviceId(fallback) {
+        let ls = "", ck = "";
+        try { ls = localStorage.getItem("pptDeviceId") || ""; } catch (e) {}
+        try { const m = /(?:^|;\s*)pptDeviceId=([A-Za-z0-9-]{16,64})/.exec(document.cookie || ""); ck = m ? m[1] : ""; } catch (e) {}
+        const id = ok(ls) ? ls : (ok(ck) ? ck : (ok(fallback) ? fallback : ""));
+        if (!id) return fallback;
+        if (ls !== id) { try { localStorage.setItem("pptDeviceId", id); } catch (e) {} }
+        if (ck !== id) { try { document.cookie = "pptDeviceId=" + id + "; max-age=31536000; path=/; SameSite=Lax; Secure"; } catch (e) {} }
+        return id;
+      },
+      isIOS() { return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); },
+      label() {
+        const ua = navigator.userAgent || "";
+        const os = /iPhone/.test(ua) ? "iPhone" : (/iPad/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) ? "iPad"
+          : /Android/.test(ua) ? "Android tablet" : /Windows/.test(ua) ? "Windows" : /Mac OS/.test(ua) ? "Mac" : "browser";
+        return "PPT web app on " + os;
+      },
+      async pdfOpen(bytes) {
+        const lib = await waitPdf();
+        if (doc) { try { doc.destroy(); } catch (e) {} doc = null; }
+        doc = await lib.getDocument({ data: bytes, standardFontDataUrl: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/standard_fonts/" }).promise;
+        const out = [];
+        for (let i = 1; i <= doc.numPages; i++) {
+          const v = (await doc.getPage(i)).getViewport({ scale: 1 });
+          out.push(v.width, v.height);
+        }
+        return out;
+      },
+      async pdfRender(page, width, top, height) {
+        if (!doc) throw new Error("not open");
+        const p = await doc.getPage(page + 1);
+        const v1 = p.getViewport({ scale: 1 });
+        const vp = p.getViewport({ scale: width / v1.width });
+        const c = document.createElement("canvas");
+        c.width = width; c.height = height;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, width, height);
+        await p.render({ canvasContext: ctx, viewport: vp, transform: [1, 0, 0, 1, 0, -top] }).promise;
+        const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
+        const buf = new Uint8Array(await blob.arrayBuffer());
+        c.width = 0; c.height = 0; // free the memory at once (iPhone Safari has a small canvas limit)
+        return buf;
+      },
+      pdfClose() { if (doc) { try { doc.destroy(); } catch (e) {} doc = null; } }
+    };
+    window.addEventListener("flutter-first-frame", function () { const s = document.getElementById("pptSplash"); if (s) s.remove(); });
+  })();
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
