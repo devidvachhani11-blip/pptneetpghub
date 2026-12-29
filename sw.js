@@ -1,7 +1,7 @@
 // PPTNEETPGHUB service worker.
 // Network first. The cache is only a fallback so the app opens with no signal.
 // It never touches /api (private PDFs, payments, Telegram), the admin page, Firebase, or any other site.
-const CACHE = 'ppt-shell-v2';
+const CACHE = 'ppt-shell-v3';
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
@@ -24,6 +24,7 @@ function handled(url) {
   if (p === '/api' || p.indexOf('/api/') === 0) return false;           // never cache the API
   if (p === '/admin.html' || p === '/admin') return false;              // admin always live
   if (p === '/sw.js') return false;
+  if (p === '/app' || p.indexOf('/app/') === 0) return false;           // the iPhone web app loads fresh files itself
   return true;
 }
 

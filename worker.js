@@ -1215,7 +1215,7 @@ async function sitemapXml(env, url) {
 }
 function robotsTxt(env, url) {
   const site = siteOf(env, url);
-  return new Response('User-agent: *\nAllow: /\nDisallow: /admin.html\nDisallow: /api/\n\nSitemap: ' + site + '/sitemap.xml\n', { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
+  return new Response('User-agent: *\nAllow: /\nDisallow: /admin.html\nDisallow: /api/\nDisallow: /app/\n\nSitemap: ' + site + '/sitemap.xml\n', { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
 }
 async function latestJson(env, url) {
   const n = Math.max(1, Math.min(10, parseInt(url.searchParams.get('limit') || '3', 10) || 3));
@@ -2017,6 +2017,73 @@ async function handlePlayVerify(request, env) {
   return json({ ok: true, memberId: memberId, until: until });
 }
 
+// ---------- App launch switch (config/launch) ----------
+// Before launch the iPhone / iPad web app at /app shows "Coming soon" to everyone except the admin and the preview emails.
+// The website strip shows the Google Play and iPhone buttons only when the switch is on.
+const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.pptneetpghub.app';
+let launchCache = { v: null, exp: 0 };
+async function getLaunch(env, fresh) {
+  if (!fresh && launchCache.v && launchCache.exp > Date.now()) return launchCache.v;
+  const v = { android: false, ios: false, preview: [], updatedAt: '' };
+  try {
+    const tok = await saAccessToken(env);
+    const f = await fsGetSA(env, tok, 'config/launch');
+    if (f) {
+      v.android = !!(f.android && f.android.booleanValue);
+      v.ios = !!(f.ios && f.ios.booleanValue);
+      const arr = f.preview && f.preview.arrayValue && f.preview.arrayValue.values || [];
+      v.preview = arr.map(x => String(x.stringValue || '').trim().toLowerCase()).filter(Boolean);
+      v.updatedAt = f.updatedAt && f.updatedAt.timestampValue || '';
+    }
+  } catch (e) {
+    if (launchCache.v) return launchCache.v;   // keep the last known state if Google is slow
+  }
+  launchCache = { v, exp: Date.now() + 30000 };
+  return v;
+}
+
+async function handleLaunch(request, env) {
+  if (request.method === 'GET') {
+    const L = await getLaunch(env, false);
+    const out = { ok: true, android: L.android, ios: L.ios, playUrl: PLAY_URL, appUrl: '/app/' };
+    if (request.headers.get('Authorization')) {
+      try {
+        const user = await requireUser(request, env);
+        out.preview = user.isAdmin || L.preview.indexOf(user.email) > -1;
+        out.admin = user.isAdmin;
+        if (user.isAdmin) { out.previewList = L.preview; out.updatedAt = L.updatedAt; }
+      } catch (e) { out.preview = false; }
+    }
+    return json(out);
+  }
+  const user = await requireUser(request, env);
+  if (!user.isAdmin) throw new HttpError(403, 'Admin only.');
+  const b = await request.json().catch(() => ({}));
+  const cur = await getLaunch(env, true);
+  const next = { android: cur.android, ios: cur.ios, preview: cur.preview.slice() };
+  if (typeof b.android === 'boolean') next.android = b.android;
+  if (typeof b.ios === 'boolean') next.ios = b.ios;
+  if (Array.isArray(b.preview)) {
+    const ok = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i;
+    next.preview = Array.from(new Set(b.preview.map(x => String(x || '').trim().toLowerCase()).filter(x => ok.test(x)))).slice(0, 20);
+  }
+  const tok = await saAccessToken(env);
+  const fields = {
+    android: { booleanValue: next.android }, ios: { booleanValue: next.ios },
+    preview: { arrayValue: { values: next.preview.map(x => ({ stringValue: x })) } },
+    updatedAt: { timestampValue: new Date().toISOString() }, updatedBy: { stringValue: user.email }
+  };
+  const mask = Object.keys(fields).map(k => 'updateMask.fieldPaths=' + k).join('&');
+  const r = await fetch(FS_BASE(env) + '/config/launch?' + mask, { method: 'PATCH', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) });
+  if (!r.ok) throw new HttpError(502, 'Could not save (' + r.status + '). Try again.');
+  launchCache = { v: { android: next.android, ios: next.ios, preview: next.preview, updatedAt: fields.updatedAt.timestampValue }, exp: Date.now() + 30000 };
+  const went = [];
+  if (next.android && !cur.android) went.push('Android (Google Play button)');
+  if (next.ios && !cur.ios) went.push('iPhone & iPad web app');
+  if (went.length) { try { await tgSend(env, env.TELEGRAM_CHAT_ID, '\uD83D\uDE80 App launch is ON: ' + went.join(' + '), '', ''); } catch (e) {} }
+  return json({ ok: true, android: next.android, ios: next.ios, previewList: next.preview });
+}
+
 async function tgAlert(env, key, text, gapMs) {
   try {
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return false;
@@ -2508,6 +2575,7 @@ export default {
       if (url.pathname === '/api/free-card' && request.method === 'GET') return await handleFreeCard(request, env, url);
       if (url.pathname === '/api/guest-card' && request.method === 'GET') return await handleGuestCard(env, url);
       if (url.pathname === '/api/play-verify' && request.method === 'POST') return await handlePlayVerify(request, env);
+      if (url.pathname === '/api/launch' && (request.method === 'GET' || request.method === 'POST')) return await handleLaunch(request, env);
       if (url.pathname === '/api/file' && request.method === 'GET') return await handleGet(request, env, url);
       if (url.pathname === '/api/file' && request.method === 'DELETE') return await handleDelete(request, env, url);
       if (url.pathname === '/api/upload' && request.method === 'PUT') return await handleUpload(request, env, url);

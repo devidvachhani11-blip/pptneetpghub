@@ -2267,6 +2267,10 @@
 @media(min-width:1100px){#libraryView.mbon .app-soon{padding-left:274px;justify-content:flex-start}}
 html[data-eff="dark"] #libraryView .app-soon{background:linear-gradient(90deg,#1B2A44,#22314D);border-bottom-color:#33456A;color:#F3E7C2}
 html[data-eff="dark"] #libraryView .app-soon .as-tag{background:#0A1830;border-color:#8A6A12;color:#EACF85}
+#libraryView .app-soon .as-btns{margin-left:auto;flex:none;display:inline-flex;gap:6px;flex-wrap:wrap}
+#libraryView .app-soon .as-btns a{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;text-decoration:none;border-radius:10px;padding:6px 10px;background:#0A1830;color:#fff;white-space:nowrap}
+#libraryView .app-soon .as-btns a.ios{background:#fff;color:#0A1830;border:1px solid #E2C574}
+@media(min-width:900px){#libraryView .app-soon .as-btns{margin-left:12px}}
 </style>
 </head>
 <body>
@@ -2844,7 +2848,7 @@ html[data-eff="dark"] #libraryView .app-soon .as-tag{background:#0A1830;border-c
     <button class="lib-hbtn" id="libSignOut">Sign out</button>
   </div>
 </header>
-<div class="app-soon" id="appSoon" role="note"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="#2FA36B" d="M17.6 9.48l1.84-3.18a.4.4 0 00-.69-.4l-1.87 3.23A11.4 11.4 0 0012 8.1c-1.77 0-3.43.38-4.88 1.03L5.25 5.9a.4.4 0 10-.69.4L6.4 9.48A10.8 10.8 0 001 18h22a10.8 10.8 0 00-5.4-8.52zM7 15.25a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5zm10 0a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5z"/></svg><span><b>Android app coming soon on Play Store.</b> It's in testing mode now.</span><span class="as-tag"><i></i>Testing</span></div>
+<div class="app-soon" id="appSoon" role="note"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="#2FA36B" d="M17.6 9.48l1.84-3.18a.4.4 0 00-.69-.4l-1.87 3.23A11.4 11.4 0 0012 8.1c-1.77 0-3.43.38-4.88 1.03L5.25 5.9a.4.4 0 10-.69.4L6.4 9.48A10.8 10.8 0 001 18h22a10.8 10.8 0 00-5.4-8.52zM7 15.25a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5zm10 0a1.25 1.25 0 110-2.5 1.25 1.25 0 010 2.5z"/></svg><span id="appSoonTxt"><b>PPT app for Android, iPhone &amp; iPad coming soon.</b> It's in testing mode now.</span><span class="as-tag" id="appSoonTag"><i></i>Coming soon</span><span class="as-btns" id="appSoonBtns" hidden></span></div>
 
 <nav class="mb-nav" id="mbNav" aria-label="Member menu"></nav><div class="mb-scrim" id="mbScrim"></div>
 <div class="lib-wrap">
@@ -10261,5 +10265,20 @@ mbNavPaint=function(){
 #pdfGuardToast.on { opacity: 1; transform: translate(-50%, 0); }
 @media print { #viewerOverlay, #fdViewer { display: none !important; } }
 </style>
+<script id="appLaunchJs">
+// App launch switch (Admin > App launch). Shows the Google Play and iPhone buttons only when they are switched on.
+(function () {
+  function paint(L) {
+    const t = document.getElementById("appSoonTxt"), tag = document.getElementById("appSoonTag"), b = document.getElementById("appSoonBtns");
+    if (!t || !tag || !b || !L || (!L.android && !L.ios)) return;
+    b.innerHTML = "";
+    if (L.android && L.playUrl) { const a = document.createElement("a"); a.href = L.playUrl; a.target = "_blank"; a.rel = "noopener"; a.textContent = "\u25B6 Google Play"; b.appendChild(a); }
+    if (L.ios) { const a = document.createElement("a"); a.href = L.appUrl || "/app/"; a.className = "ios"; a.textContent = "\uD83D\uDCF1 iPhone & iPad"; b.appendChild(a); }
+    t.innerHTML = "<b>The PPT app is here.</b> " + (L.ios ? "On iPhone: open in Safari, tap Share, then Add to Home Screen." : "Same account, same Premium.");
+    tag.hidden = true; b.hidden = false;
+  }
+  try { fetch("/api/launch", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(paint).catch(() => {}); } catch (e) {}
+})();
+</script>
 </body>
 </html>
